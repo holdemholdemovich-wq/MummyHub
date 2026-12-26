@@ -16,7 +16,7 @@ if typeof(genv.KazanREZ_Unload) == "function" then pcall(genv.KazanREZ_Unload) e
 genv.KazanREZ_Unload = nil
 
 ---------------------------------------------------------------- Настройки
-local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/HubREZ/main/"
+local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
 local VERSION = "2.1"
 local Settings = {
 	-- Auto

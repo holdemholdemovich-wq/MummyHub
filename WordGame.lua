@@ -16,7 +16,7 @@ if typeof(genv.WordGameREZ_Unload) == "function" then pcall(genv.WordGameREZ_Unl
 genv.WordGameREZ_Unload = nil
 
 ---------------------------------------------------------------- Настройки
-local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/HubREZ/main/"
+local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
 local WORDS_FILE = "words/ru_words.txt" -- словарь: одно слово в строке, русские существительные/слова
 
 local VERSION = "2.1"

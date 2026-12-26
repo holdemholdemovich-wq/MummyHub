@@ -19,7 +19,7 @@ genv.HubREZ_Unload = nil
 
 ---------------------------------------------------------------- НАСТРОЙКИ ХАБА
 -- 1) Залей скрипты на GitHub и впиши СВОЙ ник и репозиторий:
-local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/HubREZ/main/"
+local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
 
 -- 2) (по желанию) ссылка на файл со списком игр, чтобы добавлять игры без правки хаба.
 --    Файл должен возвращать такую же таблицу, как GAMES ниже: return { {...}, {...} }

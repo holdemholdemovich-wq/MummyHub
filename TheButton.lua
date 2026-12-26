@@ -51,7 +51,7 @@ end
 ---------------------------------------------------------------- Тема и помощники
 local conns = {}
 local function track(cn) conns[#conns + 1] = cn return cn end
-local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/HubREZ/main/"
+local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
 local VERSION = "2.1"
 
 local UI_CFG = {
