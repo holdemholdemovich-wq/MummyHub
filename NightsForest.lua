@@ -29,7 +29,7 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "NightsForestREZ_settings.json"
-local SAVE_KEYS = { "ESPItems", "ESPMobs", "ESPKids", "ESPRange", "PickupRange", "FullBright", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue" }
+local SAVE_KEYS = { "ESPRange", "PickupRange", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))

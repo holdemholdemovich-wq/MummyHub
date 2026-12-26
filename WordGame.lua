@@ -25,14 +25,14 @@ local Settings = {
 	Delay = 150,       -- пауза между нажатиями клавиш (мс)
 	ThinkTime = 800,   -- пауза перед началом ответа (мс)
 	Hints = false,     -- подсказка с одним словом для игрока
-	WatchWorld = true, -- читать слова противника с экрана и из мира
+	WatchWorld = false, -- читать слова противника с экрана и из мира
 	Mode = 1,          -- режим слов: 1 умный, 2 короткие, 3 случайные
-	Humanize = true,   -- «живые» паузы: небольшой случайный разброс
+	Humanize = false,   -- «живые» паузы: небольшой случайный разброс
 }
 
 -- настройки запоминаются между запусками (AutoWin сознательно не сохраняется)
 local SETTINGS_FILE = "WordGameREZ_settings.json"
-local SAVE_KEYS = { "Delay", "ThinkTime", "Hints", "WatchWorld", "Mode", "Humanize" }
+local SAVE_KEYS = { "Delay", "ThinkTime", "Mode" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))

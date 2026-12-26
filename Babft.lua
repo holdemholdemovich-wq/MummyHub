@@ -12,7 +12,7 @@ local VirtualUser = game:GetService("VirtualUser")
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera or workspace:WaitForChild("Camera")
 
-local cfg = { AutoFarm = false, ClaimChest = true }
+local cfg = { AutoFarm = false, ClaimChest = false }
 
 -- повторный запуск: полностью выгружаем старую копию (иначе её автофарм продолжит работать)
 local genv0 = (getgenv and getgenv()) or _G
@@ -476,7 +476,7 @@ end
 
 ---------------------------------------------------------------- BUILDING: копирование баз
 local usedList = {}
-local ignoreAnchored = true
+local ignoreAnchored = false
 local clipboard, selectedBase = nil, nil
 local pastePercent = 0
 local pasting = false
@@ -646,7 +646,7 @@ Section(farmPage, "АВТОФАРМ ЗОЛОТА")
 setStatus = Status(farmPage, "Выключен")
 setStats = Status(farmPage, statsText())
 Toggle(farmPage, "Auto Farm", "Проходит этапы и забирает золото", false, setAutoFarm)
-Toggle(farmPage, "Claim Chest", "Забирать сундук в конце", true, function(v) cfg.ClaimChest = v end)
+Toggle(farmPage, "Claim Chest", "Забирать сундук в конце", false, function(v) cfg.ClaimChest = v end)
 task.spawn(function()
 	while gui.Parent do
 		if session.running then
@@ -736,7 +736,7 @@ do
 		end
 	end))
 end
-Toggle(buildPage, "Ignore Anchored State", "Не учитывать закрепление блоков", true, function(v) ignoreAnchored = v end)
+Toggle(buildPage, "Ignore Anchored State", "Не учитывать закрепление блоков", false, function(v) ignoreAnchored = v end)
 
 ---------------------------------------------------------------- Player (общий модуль из REZUI)
 cleanups[#cleanups + 1] = U.movement(Tab("Player")).stop

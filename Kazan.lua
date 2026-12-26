@@ -22,10 +22,10 @@ local Settings = {
 	-- Auto
 	AutoFarm = false, FarmTarget = 30,
 	-- Combat
-	Aim = false, AimMode = 2, AimPart = 1, Smooth = 4, Prediction = 0, Sticky = true, ShowFOV = true, FOV = 120,
-	AimTeam = true, WallCheck = true, AimDistance = 500, AutoFire = false, FireDelay = 150,
+	Aim = false, AimMode = 2, AimPart = 1, Smooth = 4, Prediction = 0, Sticky = false, ShowFOV = false, FOV = 120,
+	AimTeam = false, WallCheck = false, AimDistance = 500, AutoFire = false, BindAim = "", BindFire = "", BindESP = "", BindHold = "MouseButton2",
 	-- Render
-	ESP = false, ESPBoxes = true, ESPNames = true, ESPHealth = true, ESPDist = false, ESPTeam = true, ESPDistance = 1000,
+	ESP = false, ESPBoxes = false, ESPNames = false, ESPHealth = false, ESPDist = false, ESPTeam = false, ESPDistance = 1000,
 	Colors = { ESPBoxes = Color3.fromRGB(244, 63, 94) },
 	-- Player
 	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
@@ -34,9 +34,8 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "KazanREZ_settings.json"
-local SAVE_KEYS = { "FarmTarget", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue",
-	"AimMode", "AimPart", "Smooth", "Prediction", "Sticky", "ShowFOV", "FOV", "AimTeam", "WallCheck", "AimDistance", "FireDelay",
-	"ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPTeam", "ESPDistance" }
+local SAVE_KEYS = { "FarmTarget", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
+	"AimDistance", "ESPDistance", "BindAim", "BindFire", "BindESP", "BindHold" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
@@ -452,26 +451,37 @@ do
 		on(holdBtn.InputBegan, function(i) if isPress(i) then touchHeld = true end end)
 		on(holdBtn.InputEnded, function(i) if isPress(i) then touchHeld = false end end)
 	end
-	on(UserInputService.InputBegan, function(i, gp) if not gp and i.UserInputType == Enum.UserInputType.MouseButton2 then mouseHeld = true end end)
-	on(UserInputService.InputEnded, function(i) if i.UserInputType == Enum.UserInputType.MouseButton2 then mouseHeld = false end end)
-
-	---------------------------------------- Auto Fire
-	local nextShot = 0
-	local function shoot()
-		if os.clock() < nextShot then return end
-		nextShot = os.clock() + P.FireDelay / 1000
-		local ch = player.Character
-		local tool = ch and ch:FindFirstChildOfClass("Tool")
-		if tool then
-			tool:Activate()
-		elseif mouse1click and isHidden() then -- оружие не Tool: клик мышью, только при свёрнутом меню
+	---------------------------------------- Auto Fire: настоящий клик ЛКМ, темп задаёт само оружие
+	local VIM
+	pcall(function() VIM = game:GetService("VirtualInputManager") end)
+	local firing -- функция отпускания, пока кнопка «зажата»
+	local function release()
+		if firing then pcall(firing) firing = nil end
+	end
+	local function overMenu(pos)
+		if not root.Visible or not gui.Enabled then return false end
+		local a, z = win.AbsolutePosition, win.AbsoluteSize
+		return pos.X >= a.X and pos.X <= a.X + z.X and pos.Y >= a.Y and pos.Y <= a.Y + z.Y
+	end
+	-- один кадр нажимаем, следующий отпускаем
+	local function shoot(center)
+		if firing then return release() end
+		local touch = UserInputService.TouchEnabled
+		if mouse1press and mouse1release and not touch then
+			if overMenu(UserInputService:GetMouseLocation()) then return end
+			mouse1press()
+			firing = mouse1release
+		elseif VIM then
+			if overMenu(center) then return end
+			VIM:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 0)
+			firing = function() VIM:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 0) end
+		elseif mouse1click then
 			mouse1click()
 		end
 	end
 
-	local AIM_STEP, ESP_STEP = "KazanREZ_Aim", "KazanREZ_ESP"
+	local AIM_STEP = "KazanREZ_Aim"
 	pcall(function() RunService:UnbindFromRenderStep(AIM_STEP) end)
-	pcall(function() RunService:UnbindFromRenderStep(ESP_STEP) end)
 
 	RunService:BindToRenderStep(AIM_STEP, Enum.RenderPriority.Camera.Value + 1, function(dt)
 		local cam = workspace.CurrentCamera
@@ -485,7 +495,7 @@ do
 		local part
 		if active then part = findTarget(cam, center) else target = nil end
 		ring.Color = part and C.green or Color3.new(1, 1, 1)
-		if not part then return end
+		if not part then release() return end
 
 		local pos = part.Position + part.AssemblyLinearVelocity * (P.Prediction / 1000)
 		local goal = CFrame.lookAt(cam.CFrame.Position, pos)
@@ -493,74 +503,72 @@ do
 		local alpha = P.Smooth <= 0 and 1 or 1 - math.exp(-dt * 60 / P.Smooth)
 		cam.CFrame = cam.CFrame:Lerp(goal, alpha)
 
+		local fire = false
 		if P.AutoFire then
-			local p = cam:WorldToViewportPoint(part.Position)
+			local p = cam:WorldToViewportPoint(pos)
 			local size = part.Size.Y * cam.ViewportSize.Y / (2 * math.max(p.Z, 1) * math.tan(math.rad(cam.FieldOfView) / 2))
-			local onIt = p.Z > 0 and (Vector2.new(p.X, p.Y) - center).Magnitude <= math.max(size * 0.6, 4)
+			local onIt = p.Z > 0 and (Vector2.new(p.X, p.Y) - center).Magnitude <= math.max(size * 0.8, 6)
 			-- сквозь стены не стреляем, даже если проверка стен выключена
-			if onIt and visible(cam.CFrame.Position, part, part.Parent) then shoot() end
+			fire = onIt and visible(cam.CFrame.Position, part, part.Parent)
 		end
+		if fire then shoot(center) else release() end
 	end)
 
-	---------------------------------------- ESP: объекты создаются один раз, одна проекция на игрока
+	---------------------------------------- ESP: позицию на экране считает сам движок, скрипт обновляет данные 10 раз в секунду
+	local oldEsp = gui.Parent:FindFirstChild("KazanREZ_ESP")
+	if oldEsp then oldEsp:Destroy() end
+	local folder = new("Folder", { Name = "KazanREZ_ESP" }, gui.Parent)
 	local objs = {}
-	local function text(size)
-		return new("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = size, TextColor3 = Color3.new(1, 1, 1),
-			TextStrokeTransparency = 0.3, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(200, 14) }, nil)
-	end
 	local function make(plr)
-		local root = frame(overlay, { BackgroundTransparency = 1, Visible = false })
-		local box = frame(root, { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
-		local name, dist = text(13), text(11)
-		name.Position, name.Parent = UDim2.new(0.5, 0, 0, -9), root
-		dist.Position, dist.Parent = UDim2.new(0.5, 0, 1, 8), root
-		local bg = frame(root, { Position = UDim2.fromOffset(-7, 0), Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0) })
+		local box = new("BillboardGui", { AlwaysOnTop = true, LightInfluence = 0, ResetOnSpawn = false, Size = UDim2.fromScale(4, 5.5), Enabled = false }, folder)
+		local edges = {}
+		for i, e in ipairs({ { 0, 0, 1, 0, 0, 2 }, { 0, 1, 1, 0, 0, 2 }, { 0, 0, 0, 1, 2, 0 }, { 1, 0, 0, 1, 2, 0 } }) do
+			edges[i] = frame(box, { AnchorPoint = Vector2.new(e[1], e[2]), Position = UDim2.fromScale(e[1], e[2]), Size = UDim2.new(e[3], e[5], e[4], e[6]) })
+		end
+		local bg = frame(box, { Position = UDim2.fromScale(0.06, 0.02), Size = UDim2.new(0, 3, 0.96, 0), BackgroundColor3 = Color3.new(0, 0, 0) })
 		local hp = frame(bg, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 1) })
-		local o = { root = root, box = box, line = stroke(box, Color3.new(1, 1, 1), 1.5, 0), name = name, dist = dist, bg = bg, hp = hp }
+		local tag = new("BillboardGui", { AlwaysOnTop = true, LightInfluence = 0, ResetOnSpawn = false, Size = UDim2.fromOffset(180, 28),
+			StudsOffsetWorldSpace = Vector3.new(0, 3.6, 0), Enabled = false }, folder)
+		local function text(y, size)
+			return new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 14),
+				Font = Enum.Font.GothamBold, TextSize = size, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, Text = "" }, tag)
+		end
+		local o = { box = box, tag = tag, edges = edges, bg = bg, hp = hp, name = text(0, 13), dist = text(14, 11) }
 		objs[plr] = o
 		return o
 	end
 	local function drop(plr)
-		if objs[plr] then objs[plr].root:Destroy() objs[plr] = nil end
+		local o = objs[plr]
+		if o then o.box:Destroy() o.tag:Destroy() objs[plr] = nil end
 		if target == plr then target = nil end
 	end
 	on(Players.PlayerRemoving, drop)
 
-	RunService:BindToRenderStep(ESP_STEP, Enum.RenderPriority.Camera.Value + 2, function()
-		local cam = workspace.CurrentCamera
-		if not (P.ESP and cam) then
-			for _, o in pairs(objs) do o.root.Visible = false end
-			return
-		end
-		local vp = cam.ViewportSize
-		local k = vp.Y / (2 * math.tan(math.rad(cam.FieldOfView) / 2))
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= player then
-				local o = objs[plr] or make(plr)
-				local show = false
-				local _, hum, hrp = alive_(plr)
-				if hrp and not (P.ESPTeam and mate(plr)) then
-					local d = (hrp.Position - cam.CFrame.Position).Magnitude
-					if d <= P.ESPDistance then
-						local p = cam:WorldToViewportPoint(hrp.Position)
-						local h = 5.5 * k / math.max(p.Z, 1)
-						local w = h * 0.6
-						if p.Z > 0 and p.X > -w and p.X < vp.X + w and p.Y > -h and p.Y < vp.Y + h then
-							show = true
-							o.root.Position = UDim2.fromOffset(p.X - w / 2, p.Y - h / 2)
-							o.root.Size = UDim2.fromOffset(w, h)
-							o.box.Visible, o.name.Visible, o.dist.Visible, o.bg.Visible = P.ESPBoxes, P.ESPNames, P.ESPDist, P.ESPHealth
-							o.line.Color = P.Colors.ESPBoxes
-							o.name.Text = plr.DisplayName
-							o.dist.Text = math.floor(d) .. " ст."
-							local r = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-							o.hp.Size = UDim2.fromScale(1, r)
-							o.hp.BackgroundColor3 = C.red:Lerp(C.green, r)
-						end
-					end
+	local function updateEsp(plr, o, cam)
+		local _, hum, hrp = alive_(plr)
+		local d = hrp and (hrp.Position - cam.CFrame.Position).Magnitude
+		local show = P.ESP and d ~= nil and d <= P.ESPDistance and not (P.ESPTeam and mate(plr))
+		o.box.Enabled = show and (P.ESPBoxes or P.ESPHealth)
+		o.tag.Enabled = show and (P.ESPNames or P.ESPDist)
+		if not show then return end
+		o.box.Adornee, o.tag.Adornee = hrp, hrp
+		for _, e in ipairs(o.edges) do e.Visible, e.BackgroundColor3 = P.ESPBoxes, P.Colors.ESPBoxes end
+		o.bg.Visible = P.ESPHealth
+		local r = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+		o.hp.Size, o.hp.BackgroundColor3 = UDim2.fromScale(1, r), C.red:Lerp(C.green, r)
+		o.name.Text = P.ESPNames and plr.DisplayName or ""
+		o.dist.Text = P.ESPDist and (math.floor(d) .. " ст.") or ""
+	end
+	local running = true
+	task.spawn(function()
+		while running do
+			local cam = workspace.CurrentCamera
+			if cam then
+				for _, plr in ipairs(Players:GetPlayers()) do
+					if plr ~= player and (P.ESP or objs[plr]) then pcall(updateEsp, plr, objs[plr] or make(plr), cam) end
 				end
-				o.root.Visible = show
 			end
+			task.wait(0.1)
 		end
 	end)
 
@@ -574,8 +582,8 @@ do
 	end
 
 	section(combatPage, "АИМБОТ")
-	newToggle(combatPage, "Аимбот", "Наводит камеру на цель", "Aim")
-	choice(combatPage, "Активация", "Удержание: ПКМ или кнопка AIM", "AimMode", MODES)
+	local _, setAim = newToggle(combatPage, "Аимбот", "Наводит камеру на цель", "Aim")
+	choice(combatPage, "Активация", "Удержание: бинд или кнопка AIM", "AimMode", MODES)
 	choice(combatPage, "Куда целиться", "Часть тела", "AimPart", PARTS)
 	newSlider(combatPage, "Плавность (0 = мгновенно)", "Smooth", 0, 20, "", 1)
 	newSlider(combatPage, "Упреждение", "Prediction", 0, 300, " мс", 10)
@@ -588,11 +596,10 @@ do
 	newToggle(combatPage, "Проверка стен", "Только видимые цели", "WallCheck")
 	newSlider(combatPage, "Макс. дистанция", "AimDistance", 50, 2000, " ст.", 50)
 	section(combatPage, "AUTO FIRE")
-	newToggle(combatPage, "Auto Fire", "Стреляет, когда прицел на цели", "AutoFire")
-	newSlider(combatPage, "Пауза между выстрелами", "FireDelay", 50, 1000, " мс", 10)
+	local _, setFire = newToggle(combatPage, "Auto Fire", "Кликает ЛКМ, пока прицел на цели", "AutoFire")
 
 	section(renderPage, "ESP")
-	newToggle(renderPage, "ESP", "Главный выключатель", "ESP")
+	local _, setEsp = newToggle(renderPage, "ESP", "Главный выключатель", "ESP")
 	newToggle(renderPage, "Боксы", "Квадрат цвета меняет цвет рамки", "ESPBoxes")
 	newToggle(renderPage, "Ники", "Имя над игроком", "ESPNames")
 	newToggle(renderPage, "Здоровье", "Полоска слева", "ESPHealth")
@@ -600,11 +607,53 @@ do
 	newToggle(renderPage, "Team Check", "Не показывать свою команду", "ESPTeam")
 	newSlider(renderPage, "Дальность ESP", "ESPDistance", 100, 3000, " ст.", 50)
 
+	---------------------------------------- бинды
+	local waiting -- { key, button }
+	local function keyName(k) return P[k] == "" and "Нет" or (P[k]:gsub("MouseButton2", "ПКМ"):gsub("MouseButton3", "СКМ")) end
+	local function bindButton(page, title, key)
+		newButton(page, title, "Нажми и выбери клавишу · Backspace убирает", keyName(key), function(b)
+			if waiting then waiting.button.Text = keyName(waiting.key) end
+			waiting = { key = key, button = b }
+			b.Text = "Жду…"
+		end)
+	end
+	section(combatPage, "БИНДЫ")
+	bindButton(combatPage, "Аимбот вкл/выкл", "BindAim")
+	bindButton(combatPage, "Auto Fire вкл/выкл", "BindFire")
+	bindButton(combatPage, "Удержание прицела", "BindHold")
+	section(renderPage, "БИНДЫ")
+	bindButton(renderPage, "ESP вкл/выкл", "BindESP")
+
+	local function inputName(i)
+		if i.UserInputType == Enum.UserInputType.Keyboard then return i.KeyCode.Name end
+		if i.UserInputType == Enum.UserInputType.MouseButton2 or i.UserInputType == Enum.UserInputType.MouseButton3 then return i.UserInputType.Name end
+	end
+	on(UserInputService.InputBegan, function(i, gp)
+		local n = inputName(i)
+		if not n or UserInputService:GetFocusedTextBox() then return end
+		if waiting then
+			if n == "RightShift" then return end -- занята меню
+			P[waiting.key] = (n == "Backspace" or n == "Escape") and "" or n
+			waiting.button.Text = keyName(waiting.key)
+			waiting = nil
+			saveSettings()
+			return
+		end
+		if n == P.BindHold then mouseHeld = true end
+		if gp and i.UserInputType == Enum.UserInputType.Keyboard then return end
+		for _, t in ipairs({ { "BindAim", "Aim", setAim }, { "BindFire", "AutoFire", setFire }, { "BindESP", "ESP", setEsp } }) do
+			if n == P[t[1]] then P[t[2]] = not P[t[2]] t[3](P[t[2]]) end
+		end
+	end)
+	on(UserInputService.InputEnded, function(i) if inputName(i) == P.BindHold then mouseHeld = false end end)
+
 	combatStop = function()
 		P.Aim, P.AutoFire, P.ESP = false, false, false
 		pcall(function() RunService:UnbindFromRenderStep(AIM_STEP) end)
-		pcall(function() RunService:UnbindFromRenderStep(ESP_STEP) end)
-		for _, f in ipairs(cleanup) do pcall(f) end
+			for _, f in ipairs(cleanup) do pcall(f) end
+		running = false
+		release()
+		folder:Destroy()
 		overlay:Destroy()
 	end
 end

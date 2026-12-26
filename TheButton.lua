@@ -23,9 +23,9 @@ local PALETTE = {
 
 local Settings = {
 	ESP = false,
-	Boxes = true,
+	Boxes = false,
 	Tracers = false,
-	Names = true,
+	Names = false,
 	Health = false,
 	Distance = false,
 	Skeleton = false,
