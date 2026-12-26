@@ -127,23 +127,35 @@ end
 
 ---------------------------------------------------------------- Картинки из репозитория
 local function isImage(d) return type(d) == "string" and (d:sub(2, 4) == "PNG" or d:sub(1, 2) == "\255\216") end
+local shared = getgenv and getgenv() or _G
+local function pending(n) shared.MummyPending = math.max(0, (shared.MummyPending or 0) + n) end -- экран загрузки ждёт ноль
+local function preload(img) pcall(function() game:GetService("ContentProvider"):PreloadAsync({ img }) end) end
+
 local function applyAsset(img, rel, onOk)
+	local get = getcustomasset or getsynasset
+	if not (get and writefile and isfile and readfile) then return end
+	pending(1)
 	task.spawn(function()
-		local get = getcustomasset or getsynasset
-		if not (get and writefile and isfile and readfile) then return end
 		local path = "HubREZ_" .. rel:gsub("[/\\]", "_")
 		local function download()
-			local ok, data = pcall(function() return game:HttpGet(GITHUB_RAW .. rel) end)
-			if ok and isImage(data) then pcall(writefile, path, data) return true end
+			for try = 1, 3 do
+				local ok, data = pcall(function() return game:HttpGet(GITHUB_RAW .. rel) end)
+				if ok and isImage(data) then pcall(writefile, path, data) return true end
+				task.wait(try)
+			end
 		end
 		local cached = false
-		if isfile(path) then
-			local ok, data = pcall(readfile, path)
-			cached = ok and isImage(data) -- в кэш мог попасть текст «404: Not Found»
-		end
-		if not cached and not download() then return end
-		local ok, asset = pcall(get, path)
-		if ok and asset and img.Parent then img.Image = asset if onOk then onOk() end end
+		pcall(function()
+			cached = isfile(path) and isImage(readfile(path)) -- в кэш мог попасть текст «404: Not Found»
+			if not cached and not download() then return end
+			local asset = get(path)
+			if asset and img.Parent then
+				img.Image = asset
+				preload(img)
+				if onOk then onOk() end
+			end
+		end)
+		pending(-1)
 		if cached then download() end -- обновлённая картинка появится при следующем запуске
 	end)
 end
@@ -309,10 +321,9 @@ corner(profile, 12)
 local avatar = new("ImageLabel", { Position = UDim2.fromOffset(8, 8), Size = UDim2.fromOffset(32, 32), BackgroundColor3 = C.off, BorderSizePixel = 0, Image = "" }, profile)
 corner(avatar, 16)
 stroke(avatar, C.acc2, 1.5, 0.3)
-task.spawn(function()
-	local ok, url = pcall(function() return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100) end)
-	if ok and url then avatar.Image = url end
-end)
+avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=150&h=150"
+pending(1)
+task.spawn(function() preload(avatar) pending(-1) end)
 local who = label(profile, player.DisplayName, 12, C.txt, true)
 who.Position, who.Size, who.TextTruncate, who.RichText = UDim2.fromOffset(47, 9), UDim2.new(1, -52, 0, 15), Enum.TextTruncate.AtEnd, false
 local tag = label(profile, "@" .. player.Name, 10, C.mut)
@@ -715,7 +726,12 @@ ui.setTransparency = function(v) ui.trans = v win.BackgroundTransparency = v / 1
 ui.playClose = function(after) bubble.Visible = false hideWin(after) end
 makeDraggable(bubble, bubble, function() setHidden(false) end)
 minBtn.MouseButton1Click:Connect(function() setHidden(true) end)
-showWin()
+if shared.MummyHold then -- идёт экран загрузки: окно появится, когда он пропадёт
+	gui.Enabled = false
+	table.insert(shared.MummyHold, function() if gui.Parent then gui.Enabled = true showWin() end end)
+else
+	showWin()
+end
 
 ---------------------------------------------------------------- Вкладка Player (общая для всех скриптов)
 local function movement(page, opts)

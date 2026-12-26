@@ -32,7 +32,7 @@ local GAMES = {
 		file = "TheButton.lua",
 		icon = "gameimages/thebutton.png",
 		guiName = "TheButtonREZ",
-		status = "ok", -- "ok" = работает, "updating" = временно обновляется
+		status = "ok", -- "ok" = работает, "updating" = обновляется (жёлтый), "down" = не работает (красный)
 		placeId = 107828406309109,
 		about = "Меню для игры The Button.\n\nЧто умеет:\n• ESP: боксы, трейсеры, ники, здоровье, дистанция, скелет\n• Стрелки-указатели на игроков за экраном\n• Настройка цветов, толщины линий и дальности\n• Player: скорость, прыжок, Fly, Noclip\n• Работает на телефоне и ПК, сворачивается в кружок\n\nМеню открывается после нажатия Execute.\n\n✔ Пока без банов — следим за обновлениями игры\n✔ Скрипт регулярно проходит проверку на чистоту\n\n<font color=\"#6b6b85\" size=\"11\">За слишком агрессивное использование скрипта вы не защищены от бана.</font>",
 	},
@@ -168,12 +168,14 @@ local function showLoader(title)
 	local wraps = make("UIGradient", { Color = ColorSequence.new(keys), Rotation = 12 }, fill)
 	local pct = text(224, 11, CREAM, Enum.Font.GothamBold, "0%")
 
-	local began, progress, finished, callback = os.clock(), 0, false, nil
+	local began, progress, finished, callback, asked = os.clock(), 0, false, nil, nil
 	local cn
 	cn = game:GetService("RunService").RenderStepped:Connect(function(dt)
 		local t = os.clock() - began
-		if t > 30 then finished = true end -- не оставляем экран навсегда, если что-то сломалось
-		progress = math.min(100, progress + ((finished and 101 or 92) - progress) * math.min(1, dt * (finished and 6 or 0.9)))
+		if t > 30 then finished = true end
+		local ready = finished and ((genv.MummyPending or 0) <= 0 or t > (asked or 0) + 20) -- ждём картинки
+		if finished and not ready then status.Text = "Загружаем картинки…" end -- не оставляем экран навсегда, если что-то сломалось
+		progress = math.min(100, progress + ((ready and 101 or 92) - progress) * math.min(1, dt * (ready and 6 or 0.9)))
 		fill.Size = UDim2.fromScale(progress / 100, 1)
 		wraps.Offset = Vector2.new(math.sin(t * 3) * 0.08, 0)
 		pct.Text = math.floor(progress) .. "%"
@@ -182,7 +184,7 @@ local function showLoader(title)
 		halo.Size = UDim2.fromOffset(112 * b, 112 * b)
 		local h = (t % 2.4 < 0.12) and 2 or 14 -- моргает
 		for _, e in ipairs(eyes) do e.Size = UDim2.fromOffset(9, h) end
-		if finished and progress >= 99.5 and t >= 1.6 then
+		if ready and progress >= 99.5 and t >= 1.6 then
 			cn:Disconnect()
 			status.Text = "Готово"
 			TweenService:Create(sc, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 }):Play()
@@ -190,7 +192,7 @@ local function showLoader(title)
 			task.delay(0.24, function() sg:Destroy() if callback then callback() end end)
 		end
 	end)
-	return function(after) callback, finished = after, true end
+	return function(after) callback, finished, asked = after, true, os.clock() - began end
 end
 local boot
 if not genv.MummyHub_Loaded then
@@ -263,7 +265,7 @@ local C, TI, new, corner, stroke, gradient, label, isPress, nextOrder, makeDragg
 
 if boot then
 	gui.Enabled = false -- окно появится после экрана загрузки
-	task.delay(32, function() if gui.Parent then gui.Enabled = true end end)
+	task.delay(55, function() if gui.Parent then gui.Enabled = true end end)
 end
 
 local function showToast(text, color, title) notify(text, color, title) end
@@ -320,6 +322,7 @@ end
 local function runGame(g, btn)
 	if btn:GetAttribute("busy") then return end
 	if g.status == "updating" then showToast("Скрипт сейчас обновляется", C.gold) return end
+	if g.status == "down" then showToast("Скрипт временно не работает", C.gold) return end
 	local url = g.url or (g.file and (GITHUB_RAW .. g.file))
 	if not url or string.find(url, "YOUR_NAME", 1, true) then showToast("Не указана ссылка на скрипт", C.gold) return end
 	if g.placeId and game.PlaceId ~= g.placeId then showToast("Ты не в этой игре — запускаю всё равно", C.gold) end
@@ -331,6 +334,7 @@ local function runGame(g, btn)
 		local done
 		if not loaded[url] then
 			done = showLoader(g.name)
+			genv.MummyHold = {}
 			task.wait()
 		end
 		local ok, err = pcall(function()
@@ -339,7 +343,9 @@ local function runGame(g, btn)
 			fn()
 		end)
 		if ok then loaded[url] = true end
-		if done then done() end
+		local hold = genv.MummyHold
+		genv.MummyHold = nil
+		if done then done(function() for _, show in ipairs(hold or {}) do show() end end) end
 		if ok then
 			btn.Text = "Executed"
 			showToast(g.name .. " запущен", C.green, "Готово")
@@ -387,7 +393,10 @@ local function buildCard(parent, g)
 	ph.Size, ph.TextXAlignment = UDim2.fromScale(1, 1), Enum.TextXAlignment.Center
 	if g.icon then applyAsset(icon, g.icon, function() ph.Visible = false end) end
 	local nameL = label(head, g.name, 14, C.txt, true)
-	nameL.Position, nameL.Size, nameL.TextTruncate = UDim2.fromOffset(80, 31), UDim2.new(1, -194, 0, 18), Enum.TextTruncate.AtEnd
+	nameL.Position, nameL.Size, nameL.TextTruncate = UDim2.fromOffset(80, 21), UDim2.new(1, -194, 0, 18), Enum.TextTruncate.AtEnd
+	local st = g.status == "down" and { "#f87171", "Down" } or g.status == "updating" and { "#facc15", "Updating" } or { "#34d399", "Live" }
+	local subL = label(head, '<font color="' .. st[1] .. '">●  ' .. st[2] .. '</font>', 11, C.mut, true)
+	subL.Position, subL.Size = UDim2.fromOffset(80, 43), UDim2.new(1, -194, 0, 15)
 	local star = label(head, "★", 14, C.gold, true)
 	star.Position, star.Size, star.ZIndex = UDim2.fromOffset(57, 6), UDim2.fromOffset(16, 16), 3
 
@@ -398,7 +407,7 @@ local function buildCard(parent, g)
 		corner(b, 10)
 		return b
 	end
-	local execBtn = pill(cardF, g.status == "updating" and "Скоро" or "Execute", C.acc, 0, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -44, 0, 40), Size = UDim2.fromOffset(72, 32), ZIndex = 3 })
+	local execBtn = pill(cardF, g.status == "down" and "Off" or g.status == "updating" and "Скоро" or "Execute", C.acc, 0, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -44, 0, 40), Size = UDim2.fromOffset(72, 32), ZIndex = 3 })
 	local moreBtn = pill(cardF, "+", Color3.new(1, 1, 1), 0.92, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0, 40), Size = UDim2.fromOffset(28, 32), ZIndex = 3, TextSize = 16 })
 	local favBtn = pill(cardF, favText(false), Color3.new(1, 1, 1), 0.92, { Position = UDim2.fromOffset(12, CARD_H), Size = UDim2.new(0.5, -16, 0, 32) })
 	local aboutBtn = pill(cardF, "About", Color3.new(1, 1, 1), 0.92, { Position = UDim2.new(0.5, 4, 0, CARD_H), Size = UDim2.new(0.5, -16, 0, 32) })
