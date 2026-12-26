@@ -1,4 +1,4 @@
--- WordGameREZ v2.0 — меню для Word Game [RU]: Auto-Win + чистые подсказки (одно слово) + режимы слов + самообучение.
+-- WordGameREZ v2.1 — меню для Word Game [RU]: Auto-Win + чистые подсказки (одно слово) + режимы слов + самообучение.
 -- Запускать в исполнителе (Delta и др.) внутри игры. Телефон + ПК.
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -19,7 +19,7 @@ genv.WordGameREZ_Unload = nil
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/HubREZ/main/"
 local WORDS_FILE = "words/ru_words.txt" -- словарь: одно слово в строке, русские существительные/слова
 
-local VERSION = "2.0"
+local VERSION = "2.1"
 local Settings = {
 	AutoWin = false,
 	Delay = 150,       -- пауза между нажатиями клавиш (мс)
@@ -64,9 +64,9 @@ local conns = {}
 local function track(cn) conns[#conns + 1] = cn return cn end
 
 local UI_CFG = {
-	name = "WordGame", subtitle = "Word Game [RU]", guiName = "WordGameREZ",
+	name = "Word Game [RU]", subtitle = "MummyHub", guiName = "WordGameREZ",
 	acc = Color3.fromRGB(139, 92, 246), acc2 = Color3.fromRGB(192, 132, 252),
-	icon = "gameimages/wordgame.png", bubbleText = "W", displayOrder = 999, winW = 580, winH = 400,
+	icon = "gameimages/wordgame.png", displayOrder = 999, winW = 580, winH = 400,
 }
 ---------------------------------------------------------------- Интерфейс: общий файл REZUI.lua из репозитория
 local U
@@ -75,7 +75,7 @@ do
 	local ok, src = pcall(function() return game:HttpGet(GITHUB_RAW .. "REZUI.lua?t=" .. os.time()) end)
 	if ok and src:find("REZUI-OK", 1, true) then pcall(writefile, cache, src)
 	else ok, src = pcall(readfile, cache) end
-	assert(ok and src, "[HubREZ] не найден REZUI.lua: загрузи его в репозиторий рядом со скриптами")
+	assert(ok and src, "[MummyHub] не найден REZUI.lua: загрузи его в репозиторий рядом со скриптами")
 	U = loadstring(src)()({ player = player, camera = camera, track = track, url = GITHUB_RAW, version = VERSION,
 		cfg = UI_CFG, settings = Settings, save = saveSettings })
 end
