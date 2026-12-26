@@ -17,7 +17,7 @@ genv.KazanREZ_Unload = nil
 
 ---------------------------------------------------------------- Настройки
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
-local VERSION = "2.1"
+local VERSION = "1.0"
 local Settings = {
 	-- Auto
 	AutoFarm = false, FarmTarget = 30,

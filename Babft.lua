@@ -23,7 +23,7 @@ genv0["BabftREZ_Unload"] = nil
 local conns, cleanups = {}, {}
 local function track(cn) conns[#conns + 1] = cn return cn end
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
-local VERSION = "2.1"
+local VERSION = "1.0"
 
 local UI_CFG = {
 	name = "Build A Boat For Treasure", subtitle = "MummyHub", guiName = "BabftREZ",

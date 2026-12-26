@@ -52,7 +52,7 @@ end
 local conns = {}
 local function track(cn) conns[#conns + 1] = cn return cn end
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
-local VERSION = "2.1"
+local VERSION = "1.0"
 
 local UI_CFG = {
 	name = "The Button", subtitle = "MummyHub", guiName = "TheButtonREZ",

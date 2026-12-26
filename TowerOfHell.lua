@@ -1,4 +1,4 @@
--- TowerOfHell v2.0 — Tower of Hell: телепорт к финишу, авто-финиш, защита от кика, без опасных блоков, заморозка ловушек, Player.
+-- TowerOfHell v1.0 — Tower of Hell: телепорт к финишу, авто-финиш, защита от кика, без опасных блоков, заморозка ловушек, Player.
 -- Запускать в исполнителе (Delta и др.) внутри игры. Телефон + ПК.
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -17,7 +17,7 @@ genv.TowerOfHellREZ_Unload = nil
 
 ---------------------------------------------------------------- Настройки
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
-local VERSION = "2.1"
+local VERSION = "1.0"
 local Settings = {
 	-- Tower
 	AutoFinish = false, NoKill = false, Safety = false, SafetyDrop = 60,

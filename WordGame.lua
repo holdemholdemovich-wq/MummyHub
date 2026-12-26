@@ -1,4 +1,4 @@
--- WordGame v2.1 — меню для Word Game [RU]: Auto-Win + чистые подсказки (одно слово) + режимы слов + самообучение.
+-- WordGame v1.0 — меню для Word Game [RU]: Auto-Win + чистые подсказки (одно слово) + режимы слов + самообучение.
 -- Запускать в исполнителе (Delta и др.) внутри игры. Телефон + ПК.
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -19,7 +19,7 @@ genv.WordGameREZ_Unload = nil
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
 local WORDS_FILE = "words/ru_words.txt" -- словарь: одно слово в строке, русские существительные/слова
 
-local VERSION = "2.1"
+local VERSION = "1.0"
 local Settings = {
 	AutoWin = false,
 	Delay = 150,       -- пауза между нажатиями клавиш (мс)
