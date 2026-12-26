@@ -77,6 +77,7 @@ end
 ---------------------------------------------------------------- Векторные иконки (сетка 24×24, без ассетов)
 -- L линия, C окружность, D точка, R прямоугольник, P капсула
 local ICONS = {
+	target = "C12 12 8 L12 1 12 7 L12 17 12 23 L1 12 7 12 L17 12 23 12",
 	grid = "R3 3 8 8 R13 3 8 8 R3 13 8 8 R13 13 8 8",
 	star = "L12 3 14.6 9 L14.6 9 21 9.6 L21 9.6 16.2 14 L16.2 14 17.6 20.5 L17.6 20.5 12 17.2 L12 17.2 6.4 20.5 L6.4 20.5 7.8 14 L7.8 14 3 9.6 L3 9.6 9.4 9 L9.4 9 12 3",
 	user = "C12 8 4.5 P4 15 16 7",
@@ -95,7 +96,7 @@ local ICONS = {
 	max = "R5 5 14 14",
 	restore = "R4 9 11 11 L9 5 19 5 L19 5 19 15",
 }
-local TAB_ICONS = { Games = "grid", Favorites = "star", Player = "user", Updates = "up", Settings = "sliders", About = "info",
+local TAB_ICONS = { Games = "grid", Favorites = "star", Player = "user", Updates = "up", Combat = "target", Render = "eye", Settings = "sliders", About = "info",
 	ESP = "eye", Misc = "sliders", Tower = "flag", Forest = "tree", Auto = "zap", ["Auto Farm"] = "zap", Quests = "check", ["Auto Build"] = "cube", Main = "grid" }
 local function icon(parent, name, size, color, z)
 	z = z or 2

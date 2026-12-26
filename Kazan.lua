@@ -1,4 +1,4 @@
--- Kazan v1.0 — Казанский Феномен: Auto (авто-фарм 30 новогодних шариков с возвратом на старт) и Player.
+-- Kazan v1.0 — Казанский Феномен: Auto (авто-фарм 30 новогодних шариков с возвратом на старт), Combat (аимбот), Render (ESP) и Player.
 -- Запускать в исполнителе (Delta и др.) внутри игры. Телефон + ПК.
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -21,6 +21,12 @@ local VERSION = "1.0"
 local Settings = {
 	-- Auto
 	AutoFarm = false, FarmTarget = 30,
+	-- Combat
+	Aim = false, AimMode = 2, AimPart = 1, Smooth = 4, Prediction = 0, Sticky = true, ShowFOV = true, FOV = 120,
+	AimTeam = true, WallCheck = true, AimDistance = 500, AutoFire = false, FireDelay = 150,
+	-- Render
+	ESP = false, ESPBoxes = true, ESPNames = true, ESPHealth = true, ESPDist = false, ESPTeam = true, ESPDistance = 1000,
+	Colors = { ESPBoxes = Color3.fromRGB(244, 63, 94) },
 	-- Player
 	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
 	Noclip = false, InfJump = false, Gravity = false, GravityValue = 80,
@@ -28,7 +34,9 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "KazanREZ_settings.json"
-local SAVE_KEYS = { "FarmTarget", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue" }
+local SAVE_KEYS = { "FarmTarget", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue",
+	"AimMode", "AimPart", "Smooth", "Prediction", "Sticky", "ShowFOV", "FOV", "AimTeam", "WallCheck", "AimDistance", "FireDelay",
+	"ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPTeam", "ESPDistance" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
@@ -63,6 +71,8 @@ local UI_CFG = {
 	name = "Казанский Феномен", subtitle = "MummyHub", guiName = "KazanREZ",
 	acc = Color3.fromRGB(59, 130, 246), acc2 = Color3.fromRGB(147, 197, 253),
 	icon = "gameimages/kazan.png", displayOrder = 999, winW = 580, winH = 400,
+	colors = Settings.Colors,
+	palette = { Settings.Colors.ESPBoxes, Color3.fromRGB(34, 211, 238), Color3.fromRGB(74, 222, 128), Color3.fromRGB(250, 204, 21), Color3.new(1, 1, 1) },
 }
 ---------------------------------------------------------------- Интерфейс: общий файл MummyUI.lua из репозитория
 local U
@@ -322,8 +332,12 @@ end
 
 ---------------------------------------------------------------- Страницы
 local autoPage = newPage("Auto")
+local combatPage = newPage("Combat")
+local renderPage = newPage("Render")
 local playerPage = newPage("Player")
 newTab("Auto", "Auto", "A")
+newTab("Combat", "Combat")
+newTab("Render", "Render")
 newTab("Player", "Player", "◆")
 
 section(autoPage, "НОВОГОДНИЕ ШАРИКИ")
@@ -337,6 +351,264 @@ newSlider(autoPage, "Сколько собрать", "FarmTarget", 1, 60, "", 1)
 farmStatus = Status(autoPage, "Готов")
 farmCounter = Status(autoPage, "Собрано: 0 / " .. P.FarmTarget)
 
+---------------------------------------------------------------- Combat (аимбот) и Render (ESP)
+local combatStop
+do
+	local cleanup = {}
+	local function on(signal, fn) local c = track(signal:Connect(fn)) cleanup[#cleanup + 1] = function() c:Disconnect() end end
+
+	local old = gui.Parent:FindFirstChild("KazanREZ_Overlay")
+	if old then old:Destroy() end
+	local overlay = new("ScreenGui", { Name = "KazanREZ_Overlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 997 }, gui.Parent)
+
+	local function frame(parent, props) props.BorderSizePixel = 0 return new("Frame", props, parent) end
+	local function alive_(plr)
+		local ch = plr.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+		if hum and hrp and hum.Health > 0 then return ch, hum, hrp end
+	end
+	local function mate(plr) return player.Team ~= nil and plr.Team == player.Team end
+
+	---------------------------------------- видимость
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local function visible(from, part, ch)
+		local skip = { player.Character }
+		for _ = 1, 5 do
+			rp.FilterDescendantsInstances = skip
+			local hit = workspace:Raycast(from, part.Position - from, rp)
+			if not hit or hit.Instance:IsDescendantOf(ch) then return true end
+			-- сквозь прозрачное и декор без коллизии смотрим дальше
+			if hit.Instance.Transparency < 0.8 and hit.Instance.CanCollide then return false end
+			skip[#skip + 1] = hit.Instance
+		end
+		return false
+	end
+
+	---------------------------------------- выбор цели
+	local PARTS = { "Голова", "Торс", "Ближайшая" }
+	local MODES = { "Всегда", "Удержание" }
+	local function partsOf(ch)
+		local head = ch:FindFirstChild("Head")
+		local torso = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or ch:FindFirstChild("HumanoidRootPart")
+		if P.AimPart == 1 then return { head or torso } end
+		if P.AimPart == 2 then return { torso or head } end
+		local t = {}
+		if head then t[#t + 1] = head end
+		if torso then t[#t + 1] = torso end
+		return t
+	end
+
+	-- возвращает часть тела и расстояние от центра экрана, если игрок подходит под фильтры
+	local function check(cam, center, plr, radius)
+		if plr == player or not plr.Parent or (P.AimTeam and mate(plr)) then return end
+		local ch = alive_(plr)
+		if not ch or ch:FindFirstChildOfClass("ForceField") then return end
+		local best, bd
+		for _, part in ipairs(partsOf(ch)) do
+			local p = cam:WorldToViewportPoint(part.Position)
+			if p.Z > 0 and (part.Position - cam.CFrame.Position).Magnitude <= P.AimDistance then
+				local d = (Vector2.new(p.X, p.Y) - center).Magnitude
+				if d <= radius and (not bd or d < bd) then best, bd = part, d end
+			end
+		end
+		if best then return best, bd, ch end
+	end
+
+	local target -- текущий игрок
+	local function findTarget(cam, center)
+		if P.Sticky and target then
+			local part, d, ch = check(cam, center, target, P.FOV * 1.35)
+			if part and (not P.WallCheck or visible(cam.CFrame.Position, part, ch)) then return part, d end
+		end
+		target = nil
+		local list = {}
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local part, d, ch = check(cam, center, plr, P.FOV)
+			if part then list[#list + 1] = { plr = plr, part = part, d = d, ch = ch } end
+		end
+		table.sort(list, function(a, b) return a.d < b.d end)
+		for _, c in ipairs(list) do -- лучи пускаем только пока не найдём видимого
+			if not P.WallCheck or visible(cam.CFrame.Position, c.part, c.ch) then
+				target = c.plr
+				return c.part, c.d
+			end
+		end
+	end
+
+	---------------------------------------- круг FOV, кнопка для телефона
+	local circle = frame(overlay, { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Visible = false })
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, circle)
+	local ring = stroke(circle, Color3.new(1, 1, 1), 1.5, 0.35)
+
+	local mouseHeld, touchHeld = false, false
+	local holdBtn
+	if UserInputService.TouchEnabled then
+		holdBtn = new("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -110, 0.45, 0), Size = UDim2.fromOffset(62, 62),
+			BackgroundColor3 = C.card, BackgroundTransparency = 0.25, Text = "AIM", TextColor3 = C.txt, Font = Enum.Font.GothamBold, TextSize = 14, Visible = false }, overlay)
+		corner(holdBtn, 31)
+		stroke(holdBtn, C.acc2, 2, 0.2)
+		on(holdBtn.InputBegan, function(i) if isPress(i) then touchHeld = true end end)
+		on(holdBtn.InputEnded, function(i) if isPress(i) then touchHeld = false end end)
+	end
+	on(UserInputService.InputBegan, function(i, gp) if not gp and i.UserInputType == Enum.UserInputType.MouseButton2 then mouseHeld = true end end)
+	on(UserInputService.InputEnded, function(i) if i.UserInputType == Enum.UserInputType.MouseButton2 then mouseHeld = false end end)
+
+	---------------------------------------- Auto Fire
+	local nextShot = 0
+	local function shoot()
+		if os.clock() < nextShot then return end
+		nextShot = os.clock() + P.FireDelay / 1000
+		local ch = player.Character
+		local tool = ch and ch:FindFirstChildOfClass("Tool")
+		if tool then
+			tool:Activate()
+		elseif mouse1click and isHidden() then -- оружие не Tool: клик мышью, только при свёрнутом меню
+			mouse1click()
+		end
+	end
+
+	local AIM_STEP, ESP_STEP = "KazanREZ_Aim", "KazanREZ_ESP"
+	pcall(function() RunService:UnbindFromRenderStep(AIM_STEP) end)
+	pcall(function() RunService:UnbindFromRenderStep(ESP_STEP) end)
+
+	RunService:BindToRenderStep(AIM_STEP, Enum.RenderPriority.Camera.Value + 1, function(dt)
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local center = cam.ViewportSize / 2
+		circle.Visible = P.Aim and P.ShowFOV
+		circle.Position = UDim2.fromOffset(center.X, center.Y)
+		circle.Size = UDim2.fromOffset(P.FOV * 2, P.FOV * 2)
+		if holdBtn then holdBtn.Visible = P.Aim and P.AimMode == 2 end
+		local active = P.Aim and alive_(player) and (P.AimMode == 1 or mouseHeld or touchHeld)
+		local part
+		if active then part = findTarget(cam, center) else target = nil end
+		ring.Color = part and C.green or Color3.new(1, 1, 1)
+		if not part then return end
+
+		local pos = part.Position + part.AssemblyLinearVelocity * (P.Prediction / 1000)
+		local goal = CFrame.lookAt(cam.CFrame.Position, pos)
+		-- плавность не зависит от FPS
+		local alpha = P.Smooth <= 0 and 1 or 1 - math.exp(-dt * 60 / P.Smooth)
+		cam.CFrame = cam.CFrame:Lerp(goal, alpha)
+
+		if P.AutoFire then
+			local p = cam:WorldToViewportPoint(part.Position)
+			local size = part.Size.Y * cam.ViewportSize.Y / (2 * math.max(p.Z, 1) * math.tan(math.rad(cam.FieldOfView) / 2))
+			local onIt = p.Z > 0 and (Vector2.new(p.X, p.Y) - center).Magnitude <= math.max(size * 0.6, 4)
+			-- сквозь стены не стреляем, даже если проверка стен выключена
+			if onIt and visible(cam.CFrame.Position, part, part.Parent) then shoot() end
+		end
+	end)
+
+	---------------------------------------- ESP: объекты создаются один раз, одна проекция на игрока
+	local objs = {}
+	local function text(size)
+		return new("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = size, TextColor3 = Color3.new(1, 1, 1),
+			TextStrokeTransparency = 0.3, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(200, 14) }, nil)
+	end
+	local function make(plr)
+		local root = frame(overlay, { BackgroundTransparency = 1, Visible = false })
+		local box = frame(root, { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
+		local name, dist = text(13), text(11)
+		name.Position, name.Parent = UDim2.new(0.5, 0, 0, -9), root
+		dist.Position, dist.Parent = UDim2.new(0.5, 0, 1, 8), root
+		local bg = frame(root, { Position = UDim2.fromOffset(-7, 0), Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0) })
+		local hp = frame(bg, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 1) })
+		local o = { root = root, box = box, line = stroke(box, Color3.new(1, 1, 1), 1.5, 0), name = name, dist = dist, bg = bg, hp = hp }
+		objs[plr] = o
+		return o
+	end
+	local function drop(plr)
+		if objs[plr] then objs[plr].root:Destroy() objs[plr] = nil end
+		if target == plr then target = nil end
+	end
+	on(Players.PlayerRemoving, drop)
+
+	RunService:BindToRenderStep(ESP_STEP, Enum.RenderPriority.Camera.Value + 2, function()
+		local cam = workspace.CurrentCamera
+		if not (P.ESP and cam) then
+			for _, o in pairs(objs) do o.root.Visible = false end
+			return
+		end
+		local vp = cam.ViewportSize
+		local k = vp.Y / (2 * math.tan(math.rad(cam.FieldOfView) / 2))
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player then
+				local o = objs[plr] or make(plr)
+				local show = false
+				local _, hum, hrp = alive_(plr)
+				if hrp and not (P.ESPTeam and mate(plr)) then
+					local d = (hrp.Position - cam.CFrame.Position).Magnitude
+					if d <= P.ESPDistance then
+						local p = cam:WorldToViewportPoint(hrp.Position)
+						local h = 5.5 * k / math.max(p.Z, 1)
+						local w = h * 0.6
+						if p.Z > 0 and p.X > -w and p.X < vp.X + w and p.Y > -h and p.Y < vp.Y + h then
+							show = true
+							o.root.Position = UDim2.fromOffset(p.X - w / 2, p.Y - h / 2)
+							o.root.Size = UDim2.fromOffset(w, h)
+							o.box.Visible, o.name.Visible, o.dist.Visible, o.bg.Visible = P.ESPBoxes, P.ESPNames, P.ESPDist, P.ESPHealth
+							o.line.Color = P.Colors.ESPBoxes
+							o.name.Text = plr.DisplayName
+							o.dist.Text = math.floor(d) .. " ст."
+							local r = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+							o.hp.Size = UDim2.fromScale(1, r)
+							o.hp.BackgroundColor3 = C.red:Lerp(C.green, r)
+						end
+					end
+				end
+				o.root.Visible = show
+			end
+		end
+	end)
+
+	---------------------------------------- меню
+	local function choice(page, title, sub, key, list)
+		newButton(page, title, sub, list[P[key]] or list[1], function(b)
+			P[key] = P[key] % #list + 1
+			b.Text = list[P[key]]
+			saveSettings()
+		end)
+	end
+
+	section(combatPage, "АИМБОТ")
+	newToggle(combatPage, "Аимбот", "Наводит камеру на цель", "Aim")
+	choice(combatPage, "Активация", "Удержание: ПКМ или кнопка AIM", "AimMode", MODES)
+	choice(combatPage, "Куда целиться", "Часть тела", "AimPart", PARTS)
+	newSlider(combatPage, "Плавность (0 = мгновенно)", "Smooth", 0, 20, "", 1)
+	newSlider(combatPage, "Упреждение", "Prediction", 0, 300, " мс", 10)
+	newToggle(combatPage, "Держать цель", "Не прыгать между игроками", "Sticky")
+	section(combatPage, "FOV")
+	newToggle(combatPage, "Показывать круг FOV", "Зелёный, когда есть цель", "ShowFOV")
+	newSlider(combatPage, "Радиус FOV", "FOV", 30, 500, " px", 5)
+	section(combatPage, "ФИЛЬТРЫ")
+	newToggle(combatPage, "Team Check", "Не целиться в свою команду", "AimTeam")
+	newToggle(combatPage, "Проверка стен", "Только видимые цели", "WallCheck")
+	newSlider(combatPage, "Макс. дистанция", "AimDistance", 50, 2000, " ст.", 50)
+	section(combatPage, "AUTO FIRE")
+	newToggle(combatPage, "Auto Fire", "Стреляет, когда прицел на цели", "AutoFire")
+	newSlider(combatPage, "Пауза между выстрелами", "FireDelay", 50, 1000, " мс", 10)
+
+	section(renderPage, "ESP")
+	newToggle(renderPage, "ESP", "Главный выключатель", "ESP")
+	newToggle(renderPage, "Боксы", "Квадрат цвета меняет цвет рамки", "ESPBoxes")
+	newToggle(renderPage, "Ники", "Имя над игроком", "ESPNames")
+	newToggle(renderPage, "Здоровье", "Полоска слева", "ESPHealth")
+	newToggle(renderPage, "Дистанция", "Под игроком", "ESPDist")
+	newToggle(renderPage, "Team Check", "Не показывать свою команду", "ESPTeam")
+	newSlider(renderPage, "Дальность ESP", "ESPDistance", 100, 3000, " ст.", 50)
+
+	combatStop = function()
+		P.Aim, P.AutoFire, P.ESP = false, false, false
+		pcall(function() RunService:UnbindFromRenderStep(AIM_STEP) end)
+		pcall(function() RunService:UnbindFromRenderStep(ESP_STEP) end)
+		for _, f in ipairs(cleanup) do pcall(f) end
+		overlay:Destroy()
+	end
+end
+
 local mv = U.movement(playerPage, { state = Settings })
 
 selectTab("Auto")
@@ -345,6 +617,7 @@ local function unload()
 	alive = false
 	if genv.KazanREZ_Unload == unload then genv.KazanREZ_Unload = nil end
 	pcall(mv.stop)
+	pcall(combatStop)
 	P.AutoFarm = false
 	stopFarm()
 	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
