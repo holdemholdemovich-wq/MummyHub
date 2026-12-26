@@ -17,7 +17,7 @@ genv.KazanREZ_Unload = nil
 
 ---------------------------------------------------------------- Настройки
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/HubREZ/main/"
-local VERSION = "2.0"
+local VERSION = "2.1"
 local Settings = {
 	-- Auto
 	AutoFarm = false, FarmTarget = 30,
@@ -60,9 +60,9 @@ local function track(cn) conns[#conns + 1] = cn return cn end
 local alive = true
 
 local UI_CFG = {
-	name = "Kazan", subtitle = "Казанский Феномен", guiName = "KazanREZ",
+	name = "Казанский Феномен", subtitle = "MummyHub", guiName = "KazanREZ",
 	acc = Color3.fromRGB(59, 130, 246), acc2 = Color3.fromRGB(147, 197, 253),
-	icon = "gameimages/kazan.png", bubbleText = "99", displayOrder = 999, winW = 580, winH = 400,
+	icon = "gameimages/kazan.png", displayOrder = 999, winW = 580, winH = 400,
 }
 ---------------------------------------------------------------- Интерфейс: общий файл REZUI.lua из репозитория
 local U
@@ -71,7 +71,7 @@ do
 	local ok, src = pcall(function() return game:HttpGet(GITHUB_RAW .. "REZUI.lua?t=" .. os.time()) end)
 	if ok and src:find("REZUI-OK", 1, true) then pcall(writefile, cache, src)
 	else ok, src = pcall(readfile, cache) end
-	assert(ok and src, "[HubREZ] не найден REZUI.lua: загрузи его в репозиторий рядом со скриптами")
+	assert(ok and src, "[MummyHub] не найден REZUI.lua: загрузи его в репозиторий рядом со скриптами")
 	U = loadstring(src)()({ player = player, camera = camera, track = track, url = GITHUB_RAW, version = VERSION,
 		cfg = UI_CFG, settings = Settings, save = saveSettings })
 end

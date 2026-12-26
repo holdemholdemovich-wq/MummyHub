@@ -1,7 +1,7 @@
 -- ============================================================
 -- BabftREZ — Build A Boat For Treasure
 -- Auto Farm / Quests / Auto Build (копирование баз) / Player
--- Телефон + ПК. Запускать из HubREZ или напрямую в исполнителе.
+-- Телефон + ПК. Запускать из MummyHub или напрямую в исполнителе.
 -- ============================================================
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -23,12 +23,12 @@ genv0["BabftREZ_Unload"] = nil
 local conns, cleanups = {}, {}
 local function track(cn) conns[#conns + 1] = cn return cn end
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/HubREZ/main/"
-local VERSION = "2.0"
+local VERSION = "2.1"
 
 local UI_CFG = {
-	name = "Babft", subtitle = "Build A Boat For Treasure", guiName = "BabftREZ",
+	name = "Build A Boat For Treasure", subtitle = "MummyHub", guiName = "BabftREZ",
 	acc = Color3.fromRGB(56, 189, 248), acc2 = Color3.fromRGB(125, 211, 252),
-	icon = "gameimages/babft.png", bubbleText = "B", displayOrder = 999, winW = 580, winH = 400,
+	icon = "gameimages/babft.png", displayOrder = 999, winW = 580, winH = 400,
 }
 ---------------------------------------------------------------- Интерфейс: общий файл REZUI.lua из репозитория
 local U
@@ -37,7 +37,7 @@ do
 	local ok, src = pcall(function() return game:HttpGet(GITHUB_RAW .. "REZUI.lua?t=" .. os.time()) end)
 	if ok and src:find("REZUI-OK", 1, true) then pcall(writefile, cache, src)
 	else ok, src = pcall(readfile, cache) end
-	assert(ok and src, "[HubREZ] не найден REZUI.lua: загрузи его в репозиторий рядом со скриптами")
+	assert(ok and src, "[MummyHub] не найден REZUI.lua: загрузи его в репозиторий рядом со скриптами")
 	U = loadstring(src)()({ player = player, camera = camera, track = track, url = GITHUB_RAW, version = VERSION,
 		cfg = UI_CFG, settings = Settings, save = saveSettings })
 end

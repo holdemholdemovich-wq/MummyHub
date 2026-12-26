@@ -1,4 +1,4 @@
--- REZUI.lua — общий интерфейс HubREZ: один файл для хаба и всех игр (REZUI-OK)
+-- REZUI.lua — общий интерфейс MummyHub: один файл для хаба и всех игр (REZUI-OK)
 return function(env)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -18,7 +18,13 @@ local C = {
 	bg = INK:Lerp(accC, 0.08), bg2 = INK:Lerp(accC, 0.4), card = INK:Lerp(accC, 0.14), line = INK:Lerp(acc2C, 0.35),
 	txt = Color3.fromRGB(245, 243, 252), mut = Color3.fromRGB(170, 166, 192):Lerp(acc2C, 0.15), acc = accC, acc2 = acc2C,
 	off = INK:Lerp(WHITE, 0.18), green = Color3.fromRGB(52, 211, 153), red = Color3.fromRGB(244, 63, 94), gold = Color3.fromRGB(250, 204, 21),
+	onAcc = Color3.new(1, 1, 1),
 }
+if CFG.mummy then -- тема хаба: чёрный фон и льняные бинты
+	C.bg, C.bg2, C.card = Color3.fromRGB(11, 11, 14), Color3.fromRGB(25, 24, 27), Color3.fromRGB(28, 27, 30)
+	C.line, C.mut, C.off = Color3.fromRGB(92, 86, 76), Color3.fromRGB(164, 156, 142), Color3.fromRGB(52, 50, 52)
+	C.onAcc = Color3.fromRGB(16, 15, 18)
+end
 local function info(t, style) return TweenInfo.new(t, style or Enum.EasingStyle.Quart, Enum.EasingDirection.Out) end
 local TI, TI_FAST, TI_POP = info(0.25), info(0.14, Enum.EasingStyle.Quad), info(0.34, Enum.EasingStyle.Back)
 local function tween(o, i, p) local t = TweenService:Create(o, i, p) t:Play() return t end
@@ -170,9 +176,10 @@ local function makeDraggable(handle, target, onTap)
 			local dx, dy, vp = p.X - start.X, p.Y - start.Y, camera.ViewportSize
 			if math.abs(dx) + math.abs(dy) > 6 then moved = true end
 			if not moved then return end
+			local keep = target:IsA("TextButton") and target.AbsoluteSize.X + 6 or 40
 			local sx, sy = from.X.Scale, from.Y.Scale -- не даём утащить окно за край экрана
-			target.Position = UDim2.new(sx, math.clamp(from.X.Offset + dx, -sx * vp.X + 10, (1 - sx) * vp.X - 40),
-				sy, math.clamp(from.Y.Offset + dy, -sy * vp.Y + 10, (1 - sy) * vp.Y - 40))
+			target.Position = UDim2.new(sx, math.clamp(from.X.Offset + dx, -sx * vp.X + 10, (1 - sx) * vp.X - keep),
+				sy, math.clamp(from.Y.Offset + dy, -sy * vp.Y + 10, (1 - sy) * vp.Y - keep))
 		end, function() if not moved and onTap then onTap() end end)
 	end)
 end
@@ -223,21 +230,38 @@ gradient(stroke(win, WHITE, 1.5, 0.3), C.acc2, C.line, 60)
 
 local header = frame(win, { Size = UDim2.new(1, 0, 0, HEAD_H), BackgroundTransparency = 1, Active = true })
 makeDraggable(header, root)
+if CFG.mummy then -- диагональные полосы, как на аватарке, и два перехлёстнутых бинта под шапкой
+	local stripes = frame(win, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = acc2C, ZIndex = 0 })
+	corner(stripes, 18)
+	local keys = { NumberSequenceKeypoint.new(0, 1) }
+	for i = 0, 3 do
+		local a = 0.06 + i * 0.25
+		for _, k in ipairs({ { a, 1 }, { a + 0.001, 0.965 }, { a + 0.11, 0.965 }, { a + 0.111, 1 } }) do
+			keys[#keys + 1] = NumberSequenceKeypoint.new(k[1], k[2])
+		end
+	end
+	keys[#keys + 1] = NumberSequenceKeypoint.new(1, 1)
+	new("UIGradient", { Transparency = NumberSequence.new(keys), Rotation = 45 }, stripes)
+	for i, rot in ipairs({ 0.6, -0.5 }) do
+		frame(win, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, HEAD_H - 5 + i * 2), Size = UDim2.new(1, -28, 0, 2),
+			Rotation = rot, BackgroundColor3 = acc2C, BackgroundTransparency = 0.45 + i * 0.15 })
+	end
+end
 local logo = new("ImageLabel", { Position = UDim2.fromOffset(14, 10), Size = UDim2.fromOffset(38, 38), BackgroundColor3 = C.acc, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Crop, Image = "" }, header)
 corner(logo, 12)
-local logoPh = label(logo, string.sub(CFG.name or "R", 1, 1), 18, WHITE, true)
+local logoPh = label(logo, utf8.char(utf8.codepoint(CFG.name or "M", 1)), 18, C.onAcc, true)
 logoPh.Size, logoPh.TextXAlignment = UDim2.fromScale(1, 1), Center
-applyAsset(logo, CFG.icon or "gameimages/logo.png", function() logoPh.Visible = false logo.BackgroundTransparency = 1 end)
-local titleText = (CFG.name or "REZ") .. "REZ"
-local title = label(header, (CFG.name or "REZ") .. '<font color="' .. hex(C.acc2) .. '">REZ</font>', 17, C.txt, true)
+applyAsset(logo, CFG.icon or "gameimages/mummy.png", function() logoPh.Visible = false logo.BackgroundTransparency = 1 end)
+local titleText = CFG.name or "MummyHub"
+local title = label(header, titleText, 17, C.txt, true)
 title.Position, title.Size = UDim2.fromOffset(62, 11), UDim2.fromOffset(230, 20)
 local sub = label(header, CFG.subtitle or "", 11, C.mut)
 sub.Position, sub.Size = UDim2.fromOffset(62, 32), UDim2.new(1, -200, 0, 14)
 local titleW = #titleText * 10
 pcall(function() titleW = TextService:GetTextSize(titleText, 17, Enum.Font.GothamBold, Vector2.new(400, 30)).X end)
-local chip = label(header, "v" .. tostring(VERSION), 10, C.txt, true)
+local chip = label(header, "v" .. tostring(VERSION), 10, C.onAcc, true)
 chip.Position, chip.Size, chip.TextXAlignment = UDim2.fromOffset(70 + titleW, 12), UDim2.fromOffset(34, 17), Center
-chip.BackgroundTransparency, chip.BackgroundColor3 = 0.6, C.acc
+chip.BackgroundTransparency, chip.BackgroundColor3 = CFG.mummy and 0 or 0.6, C.acc
 corner(chip, 8)
 
 local function winBtn(name, index, hot)
@@ -437,7 +461,7 @@ local function toggleCore(parent, text, subtext, initial, apply, rightPad)
 	local state = initial and true or false
 	local function render(i)
 		tween(sw, i, { BackgroundColor3 = state and C.acc or C.off })
-		tween(knob, i, { Position = UDim2.fromOffset(state and 21 or 3, 3) })
+		tween(knob, i, { Position = UDim2.fromOffset(state and 21 or 3, 3), BackgroundColor3 = state and C.onAcc or WHITE })
 	end
 	render(info(0))
 	local hit = button(row, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3 })
@@ -521,7 +545,7 @@ local function buttonCore(parent, text, subtext, btnText, onClick)
 	local row = rowCard(parent, text, subtext)
 	titles(row, text, subtext, 124)
 	local b = button(row, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(100, 30),
-		BackgroundColor3 = C.acc, Text = btnText, TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 12 })
+		BackgroundColor3 = C.acc, Text = btnText, TextColor3 = C.onAcc, Font = Enum.Font.GothamBold, TextSize = 12 })
 	corner(b, 9)
 	b.MouseEnter:Connect(function() tween(b, TI_FAST, { BackgroundColor3 = C.acc:Lerp(C.acc2, 0.6) }) end)
 	b.MouseLeave:Connect(function() tween(b, TI_FAST, { BackgroundColor3 = C.acc }) end)
@@ -637,13 +661,21 @@ end
 
 ---------------------------------------------------------------- Сворачивание в кружок
 local bubble = button(gui, { Position = UDim2.new(0, 16, 0.4, 0), Size = UDim2.fromOffset(50, 50), BackgroundColor3 = C.acc, Visible = false, ZIndex = 50,
-	Text = CFG.bubbleText or "R", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 17 })
-corner(bubble, 25)
+	Text = "M", TextColor3 = C.onAcc, Font = Enum.Font.GothamBold, TextSize = 17 })
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, bubble)
 stroke(bubble, C.acc2, 2.5, 0.25)
 local bubbleScale = new("UIScale", {}, bubble)
 local bubbleImg = new("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = "" }, bubble)
-corner(bubbleImg, 25)
-applyAsset(bubbleImg, CFG.icon or "gameimages/logo.png", function() bubble.Text = "" end)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, bubbleImg)
+applyAsset(bubbleImg, "gameimages/mummy.png", function() bubble.Text, bubble.BackgroundColor3 = "", BLACK end)
+-- размер кружка под экран: телефон ~50, планшет ~70, ПК до 96
+local function sizeBubble()
+	local vp = camera.ViewportSize
+	local s = math.clamp(math.floor(math.min(vp.X, vp.Y) * 0.09), 50, 96)
+	bubble.Size, bubble.TextSize = UDim2.fromOffset(s, s), math.floor(s * 0.34)
+end
+sizeBubble()
+track(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeBubble))
 local hidden, suspended, token = false, false, 0
 local function showWin()
 	token = token + 1
