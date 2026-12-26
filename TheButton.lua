@@ -41,6 +41,40 @@ local Settings = {
 	},
 }
 
+---------------------------------------------------------------- Сохранение настроек
+local HttpService = game:GetService("HttpService")
+local SETTINGS_FILE = "TheButtonREZ_settings.json"
+pcall(function()
+	if isfile and isfile(SETTINGS_FILE) then
+		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
+		for k, v in pairs(d) do
+			if typeof(v) == typeof(Settings[k]) and typeof(v) ~= "table" then Settings[k] = v end
+		end
+		for k, c in pairs(d.Colors or {}) do
+			if Settings.Colors[k] then Settings.Colors[k] = Color3.new(c[1], c[2], c[3]) end
+		end
+	end
+end)
+local saveQueued, snapshot = false, nil
+local function saveSettings()
+	-- значения запоминаем сразу: закрытие скрипта выключает функции и не должно попасть в файл
+	pcall(function()
+		local d = {}
+		for k, v in pairs(Settings) do
+		if typeof(v) ~= "table" then d[k] = v end
+		end
+		d.Colors = {}
+		for k, c in pairs(Settings.Colors) do d.Colors[k] = { c.R, c.G, c.B } end
+		snapshot = HttpService:JSONEncode(d)
+	end)
+	if saveQueued then return end
+	saveQueued = true
+	task.delay(1, function()
+		saveQueued = false
+		pcall(function() writefile(SETTINGS_FILE, snapshot) end)
+	end)
+end
+
 local espCleanup = function() end -- заполняется движком ESP внизу файла
 
 local function OnChanged(name, value)

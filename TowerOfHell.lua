@@ -29,7 +29,7 @@ local Settings = {
 
 -- значения слайдеров запоминаются между запусками (переключатели — нет)
 local SETTINGS_FILE = "TowerOfHellREZ_settings.json"
-local SAVE_KEYS = { "SafetyDrop", "MultiJump", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue" }
+local SAVE_KEYS = { "NoKill", "Safety", "FreezeConv", "FreezeMove", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SafetyDrop", "MultiJump", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
@@ -40,18 +40,19 @@ pcall(function()
 		end
 	end
 end)
-local saveQueued = false
+local saveQueued, snapshot = false, nil
 local function saveSettings()
+	-- значения запоминаем сразу: закрытие скрипта выключает функции и не должно попасть в файл
+	pcall(function()
+		local d = {}
+		for _, k in ipairs(SAVE_KEYS) do d[k] = Settings[k] end
+		snapshot = HttpService:JSONEncode(d)
+	end)
 	if saveQueued then return end
 	saveQueued = true
 	task.delay(1, function()
 		saveQueued = false
-		pcall(function()
-			if not writefile then return end
-			local d = {}
-			for _, k in ipairs(SAVE_KEYS) do d[k] = Settings[k] end
-			writefile(SETTINGS_FILE, HttpService:JSONEncode(d))
-		end)
+		pcall(function() writefile(SETTINGS_FILE, snapshot) end)
 	end)
 end
 
@@ -367,6 +368,8 @@ newButton(towerPage, "Вернуться на точку", "К последне�
 	ch:PivotTo(savedCF + Vector3.new(0, 3, 0))
 	hrp.AssemblyLinearVelocity = Vector3.zero
 end)
+
+if P.NoKill then task.spawn(applyNoKill, nil, true) end
 
 local mv = U.movement(playerPage, { state = Settings })
 

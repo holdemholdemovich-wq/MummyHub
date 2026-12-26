@@ -25,6 +25,40 @@ local function track(cn) conns[#conns + 1] = cn return cn end
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
 local VERSION = "1.0"
 
+local Settings = { ClaimChest = false, RescaleClick = false, IgnoreAnchored = false,
+	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
+	Noclip = false, InfJump = false, Gravity = false, GravityValue = 80 }
+---------------------------------------------------------------- Сохранение настроек
+local HttpService = game:GetService("HttpService")
+local SETTINGS_FILE = "BabftREZ_settings.json"
+pcall(function()
+	if isfile and isfile(SETTINGS_FILE) then
+		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
+		for k, v in pairs(d) do
+			if typeof(v) == typeof(Settings[k]) and typeof(v) ~= "table" then Settings[k] = v end
+		end
+	end
+end)
+local saveQueued, snapshot = false, nil
+local function saveSettings()
+	-- значения запоминаем сразу: закрытие скрипта выключает функции и не должно попасть в файл
+	pcall(function()
+		local d = {}
+		for k, v in pairs(Settings) do
+		if typeof(v) ~= "table" then d[k] = v end
+		end
+		snapshot = HttpService:JSONEncode(d)
+	end)
+	if saveQueued then return end
+	saveQueued = true
+	task.delay(1, function()
+		saveQueued = false
+		pcall(function() writefile(SETTINGS_FILE, snapshot) end)
+	end)
+end
+
+cfg.ClaimChest = Settings.ClaimChest
+
 local UI_CFG = {
 	name = "Build A Boat For Treasure", subtitle = "MummyHub", guiName = "BabftREZ",
 	acc = Color3.fromRGB(56, 189, 248), acc2 = Color3.fromRGB(125, 211, 252),
@@ -476,7 +510,7 @@ end
 
 ---------------------------------------------------------------- BUILDING: копирование баз
 local usedList = {}
-local ignoreAnchored = false
+local ignoreAnchored = Settings.IgnoreAnchored
 local clipboard, selectedBase = nil, nil
 local pastePercent = 0
 local pasting = false
@@ -646,7 +680,7 @@ Section(farmPage, "АВТОФАРМ ЗОЛОТА")
 setStatus = Status(farmPage, "Выключен")
 setStats = Status(farmPage, statsText())
 Toggle(farmPage, "Auto Farm", "Проходит этапы и забирает золото", false, setAutoFarm)
-Toggle(farmPage, "Claim Chest", "Забирать сундук в конце", false, function(v) cfg.ClaimChest = v end)
+Toggle(farmPage, "Claim Chest", "Забирать сундук в конце", Settings.ClaimChest, function(v) cfg.ClaimChest, Settings.ClaimChest = v, v saveSettings() end)
 task.spawn(function()
 	while gui.Parent do
 		if session.running then
@@ -726,8 +760,8 @@ Button(buildPage, "Place Wood Block", "Поставить деревянный �
 	if not needGame() then return end
 	if HRP then pcall(placeBlock, "WoodBlock", HRP.CFrame, nil, true) end
 end)
-local rescaleClick = false
-Toggle(buildPage, "Rescale Block (click)", "Клик по блоку — размер 4×4×4", false, function(v) rescaleClick = v end)
+local rescaleClick = Settings.RescaleClick
+Toggle(buildPage, "Rescale Block (click)", "Клик по блоку — размер 4×4×4", rescaleClick, function(v) rescaleClick, Settings.RescaleClick = v, v saveSettings() end)
 do
 	local mouse = player:GetMouse()
 	track(mouse.Button1Down:Connect(function()
@@ -736,10 +770,10 @@ do
 		end
 	end))
 end
-Toggle(buildPage, "Ignore Anchored State", "Не учитывать закрепление блоков", false, function(v) ignoreAnchored = v end)
+Toggle(buildPage, "Ignore Anchored State", "Не учитывать закрепление блоков", ignoreAnchored, function(v) ignoreAnchored, Settings.IgnoreAnchored = v, v saveSettings() end)
 
 ---------------------------------------------------------------- Player (общий модуль из REZUI)
-cleanups[#cleanups + 1] = U.movement(Tab("Player")).stop
+cleanups[#cleanups + 1] = U.movement(Tab("Player"), { state = Settings }).stop
 
 selectTab("Auto Farm")
 

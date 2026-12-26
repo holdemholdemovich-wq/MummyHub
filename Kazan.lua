@@ -34,30 +34,35 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "KazanREZ_settings.json"
-local SAVE_KEYS = { "FarmTarget", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
+local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "AimTeam", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPTeam", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "FarmTarget", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
 	"AimDistance", "ESPDistance", "BindAim", "BindFire", "BindESP", "BindHold" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
 		if typeof(d) == "table" then
+			local c = d.BoxColor
+			if typeof(c) == "table" then Settings.Colors.ESPBoxes = Color3.new(c[1], c[2], c[3]) end
 			for _, k in ipairs(SAVE_KEYS) do
 				if d[k] ~= nil and typeof(d[k]) == typeof(Settings[k]) then Settings[k] = d[k] end
 			end
 		end
 	end
 end)
-local saveQueued = false
+local saveQueued, snapshot = false, nil
 local function saveSettings()
+	-- значения запоминаем сразу: закрытие скрипта выключает функции и не должно попасть в файл
+	pcall(function()
+		local d = {}
+		for _, k in ipairs(SAVE_KEYS) do d[k] = Settings[k] end
+		local c = Settings.Colors.ESPBoxes
+		d.BoxColor = { c.R, c.G, c.B }
+		snapshot = HttpService:JSONEncode(d)
+	end)
 	if saveQueued then return end
 	saveQueued = true
 	task.delay(1, function()
 		saveQueued = false
-		pcall(function()
-			if not writefile then return end
-			local d = {}
-			for _, k in ipairs(SAVE_KEYS) do d[k] = Settings[k] end
-			writefile(SETTINGS_FILE, HttpService:JSONEncode(d))
-		end)
+		pcall(function() writefile(SETTINGS_FILE, snapshot) end)
 	end)
 end
 
@@ -71,7 +76,7 @@ local UI_CFG = {
 	acc = Color3.fromRGB(59, 130, 246), acc2 = Color3.fromRGB(147, 197, 253),
 	icon = "gameimages/kazan.png", displayOrder = 999, winW = 580, winH = 400,
 	colors = Settings.Colors,
-	palette = { Settings.Colors.ESPBoxes, Color3.fromRGB(34, 211, 238), Color3.fromRGB(74, 222, 128), Color3.fromRGB(250, 204, 21), Color3.new(1, 1, 1) },
+	palette = { Color3.fromRGB(244, 63, 94), Color3.fromRGB(34, 211, 238), Color3.fromRGB(74, 222, 128), Color3.fromRGB(250, 204, 21), Color3.new(1, 1, 1) },
 }
 ---------------------------------------------------------------- Интерфейс: общий файл MummyUI.lua из репозитория
 local U

@@ -32,7 +32,7 @@ local Settings = {
 
 -- настройки запоминаются между запусками (AutoWin сознательно не сохраняется)
 local SETTINGS_FILE = "WordGameREZ_settings.json"
-local SAVE_KEYS = { "Delay", "ThinkTime", "Mode" }
+local SAVE_KEYS = { "Hints", "WatchWorld", "Humanize", "Delay", "ThinkTime", "Mode" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
@@ -44,18 +44,19 @@ pcall(function()
 	end
 end)
 if Settings.Mode < 1 or Settings.Mode > 3 then Settings.Mode = 1 end
-local saveQueued = false
+local saveQueued, snapshot = false, nil
 local function saveSettings()
+	-- значения запоминаем сразу: закрытие скрипта выключает функции и не должно попасть в файл
+	pcall(function()
+		local d = {}
+		for _, k in ipairs(SAVE_KEYS) do d[k] = Settings[k] end
+		snapshot = HttpService:JSONEncode(d)
+	end)
 	if saveQueued then return end
 	saveQueued = true
 	task.delay(1, function()
 		saveQueued = false
-		pcall(function()
-			if not writefile then return end
-			local d = {}
-			for _, k in ipairs(SAVE_KEYS) do d[k] = Settings[k] end
-			writefile(SETTINGS_FILE, HttpService:JSONEncode(d))
-		end)
+		pcall(function() writefile(SETTINGS_FILE, snapshot) end)
 	end)
 end
 
