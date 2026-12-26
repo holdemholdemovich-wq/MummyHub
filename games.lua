@@ -3,7 +3,7 @@
 return {
 	{
 		name = "The Button",
-		file = "TheButtonREZ_menu.lua",
+		file = "TheButton.lua",
 		icon = "gameimages/thebutton.png",
 		guiName = "TheButtonREZ",
 		status = "ok", -- "ok" = работает, "updating" = временно обновляется
@@ -12,7 +12,7 @@ return {
 	},
 	{
 		name = "Build A Boat For Treasure",
-		file = "BabftREZ.lua",
+		file = "Babft.lua",
 		icon = "gameimages/babft.png",
 		guiName = "BabftREZ",
 		status = "ok",
@@ -21,7 +21,7 @@ return {
 	},
 	{
 		name = "Word Game [RU]",
-		file = "WordGameREZ.lua",
+		file = "WordGame.lua",
 		icon = "gameimages/wordgame.png",
 		guiName = "WordGameREZ",
 		status = "ok",
@@ -30,7 +30,7 @@ return {
 	},
 	{
 		name = "Tower of Hell",
-		file = "TowerOfHellREZ.lua",
+		file = "TowerOfHell.lua",
 		icon = "gameimages/towerofhell.png",
 		guiName = "TowerOfHellREZ",
 		status = "ok",
@@ -39,7 +39,7 @@ return {
 	},
 	{
 		name = "99 Nights in the Forest",
-		file = "NightsForestREZ.lua",
+		file = "NightsForest.lua",
 		icon = "gameimages/99nights.png",
 		guiName = "NightsForestREZ",
 		status = "ok",
@@ -48,7 +48,7 @@ return {
 	},
 	{
 		name = "Казанский Феномен",
-		file = "KazanREZ.lua",
+		file = "Kazan.lua",
 		icon = "gameimages/kazan.png",
 		guiName = "KazanREZ",
 		status = "ok",
