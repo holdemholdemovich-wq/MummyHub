@@ -222,7 +222,10 @@ local mainPage = U.newPage("Main")
 U.newTab("Main", "Main")
 U.section(mainPage, "ИГРА")
 local setStatus = U.Status(mainPage, "Ожидание")
-U.newToggle(mainPage, "Авто-игра", "Сам делает ходы за твой цвет", "Auto")
+U.newToggle(mainPage, "Авто-игра", "Сам делает ходы за твой цвет", "Auto", function(on)
+	if on then U.notify("Лучше сверни меню хаба или отодвинь от доски. Иначе оно будет мигать во время ходов", nil, "Авто-игра") end
+end)
+U.Status(mainPage, "Лучше сверни меню хаба или отодвинь от доски")
 U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint")
 U.newSlider(mainPage, "Сила (глубина расчёта)", "Depth", 1, 15, "", 1)
 U.newSlider(mainPage, "Пауза перед ходом", "Delay", 0, 8000, " мс", 100)
@@ -261,10 +264,16 @@ pcall(function() VIM = game:GetService("VirtualInputManager") end)
 local function click(b, name)
 	local p, sq = squarePos(b, name)
 	local c = p + Vector2.new(sq / 2, sq / 2 + Settings.OffsetY)
+	-- если меню закрывает клетку, прячем его на время клика
+	local hidden = false
 	if U.root.Visible and U.gui.Enabled then
 		local a = U.win.AbsolutePosition + GuiService:GetGuiInset()
 		local z = U.win.AbsoluteSize
-		if c.X >= a.X and c.X <= a.X + z.X and c.Y >= a.Y and c.Y <= a.Y + z.Y then return false, "Сверни меню: оно закрывает доску" end
+		if c.X >= a.X and c.X <= a.X + z.X and c.Y >= a.Y and c.Y <= a.Y + z.Y then
+			hidden = true
+			U.gui.Enabled = false
+			task.wait(0.05)
+		end
 	end
 	if VIM then
 		VIM:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 0)
@@ -275,7 +284,12 @@ local function click(b, name)
 		task.wait(0.05)
 		mouse1click()
 	else
+		if hidden then U.gui.Enabled = true end
 		return false, "Исполнитель не умеет кликать: пользуйся подсказкой"
+	end
+	if hidden then
+		task.wait(0.05)
+		U.gui.Enabled = true
 	end
 	return true
 end
