@@ -10,11 +10,11 @@ local genv = (getgenv and getgenv()) or _G
 if typeof(genv.RoChessREZ_Unload) == "function" then pcall(genv.RoChessREZ_Unload) end
 
 local GITHUB_RAW = "https://raw.githubusercontent.com/holdemholdemovich-wq/MummyHub/main/"
-local Settings = { Auto = false, Hint = false, Depth = 10, Delay = 1500, RandomDelay = false, OffsetY = 0 }
+local Settings = { Auto = false, Hint = false, Depth = 10, Delay = 1500, RandomDelay = false }
 
 -- настройки (Auto сознательно не сохраняется, чтобы скрипт не начал ходить сразу после запуска)
 local SETTINGS_FILE = "RoChessREZ_settings.json"
-local SAVE_KEYS = { "Hint", "Depth", "Delay", "RandomDelay", "OffsetY" }
+local SAVE_KEYS = { "Hint", "Depth", "Delay", "RandomDelay" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
 		local d = HttpService:JSONDecode(readfile(SETTINGS_FILE))
@@ -89,9 +89,33 @@ local function getBoard()
 	return board
 end
 
+-- перевёрнута ли доска сейчас: цифра 1 оказалась в верхней половине
 local function isFlipped(b)
-	local l = b.Coords:FindFirstChild("Rank1")
-	return l ~= nil and l.Text == "1"
+	for _, l in ipairs(b.Coords:GetChildren()) do
+		if l:IsA("TextLabel") and l.Text == "1" then
+			return l.AbsolutePosition.Y + l.AbsoluteSize.Y / 2 < b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2
+		end
+	end
+	return false
+end
+
+-- мой цвет запоминается в начале партии, поэтому переворот доски стрелкой на него не влияет
+local colorMode = 1 -- 1 авто, 2 белые, 3 чёрные
+local myColor, lastPlies = nil, 0
+local function updateColor()
+	local b = getBoard()
+	if not b then return end
+	local screen = b:FindFirstAncestorWhichIsA("LayerCollector")
+	local list = screen and screen:FindFirstChild("MoveList", true)
+	local plies = 0
+	if list then
+		for _, d in ipairs(list:GetDescendants()) do
+			if d:IsA("TextButton") and d.Name:match("^Ply%d+$") then plies += 1 end
+		end
+	end
+	-- до второго полухода или в новой партии игра сама ставит твой цвет вниз
+	if not myColor or plies <= 1 or plies < lastPlies then myColor = isFlipped(b) and "b" or "w" end
+	lastPlies = plies
 end
 
 local function startSquare(i) -- что стоит на клетке i в начале партии
@@ -194,7 +218,7 @@ local function readState()
 		rows[#rows + 1] = s
 	end
 	return { fen = table.concat(rows, "/") .. " " .. turn .. " " .. (castle == "" and "-" or castle) .. " " .. ep .. " 0 1",
-		turn = turn, me = isFlipped(b) and "b" or "w", board = b }
+		turn = turn, me = colorMode == 2 and "w" or colorMode == 3 and "b" or myColor, board = b }
 end
 
 ---------------------------------------------------------------- Stockfish
@@ -227,11 +251,14 @@ U.newToggle(mainPage, "Авто-игра", "Сам делает ходы за т
 end)
 U.Status(mainPage, "Лучше сверни меню хаба или отодвинь от доски")
 U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint")
+local COLORS = { "Авто", "Белые", "Чёрные" }
+U.newButton(mainPage, "Мой цвет", "Выбери вручную, если запустил посреди партии", COLORS[1], function(btn)
+	colorMode = colorMode % #COLORS + 1
+	btn.Text = COLORS[colorMode]
+end)
 U.newSlider(mainPage, "Сила (глубина расчёта)", "Depth", 1, 15, "", 1)
 U.newSlider(mainPage, "Пауза перед ходом", "Delay", 0, 8000, " мс", 100)
 U.newToggle(mainPage, "Случайная пауза", "Время на ход каждый раз разное", "RandomDelay")
-U.section(mainPage, "ЕСЛИ КЛИКИ МИМО")
-U.newSlider(mainPage, "Сдвиг клика по высоте", "OffsetY", -80, 80, " px", 2)
 U.selectTab("Main")
 
 ---------------------------------------------------------------- Подсветка и клики
@@ -263,7 +290,7 @@ local VIM
 pcall(function() VIM = game:GetService("VirtualInputManager") end)
 local function click(b, name)
 	local p, sq = squarePos(b, name)
-	local c = p + Vector2.new(sq / 2, sq / 2 + Settings.OffsetY)
+	local c = p + Vector2.new(sq / 2, sq / 2)
 	-- если меню закрывает клетку, прячем его на время клика
 	local hidden = false
 	if U.root.Visible and U.gui.Enabled then
@@ -299,6 +326,7 @@ task.spawn(function()
 	local fenCache, move, fails, delayedFor = nil, nil, 0, nil
 	while alive do
 		task.wait(0.3)
+		pcall(updateColor) -- следим за цветом, даже когда всё выключено
 		local ran, err = pcall(function()
 			if not (Settings.Auto or Settings.Hint) then hideMarks() setStatus("Включи авто-игру или подсказку") return end
 			local s, why = readState()
