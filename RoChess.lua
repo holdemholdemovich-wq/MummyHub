@@ -276,34 +276,32 @@ end
 local mainPage = U.newPage("Main")
 U.newTab("Main", "Main")
 U.section(mainPage, "ИГРА")
-local textRows = {} -- строки с текстом, видны только во время авто-игры
-local function textRow(text)
-	local before = {}
-	for _, c in ipairs(mainPage:GetChildren()) do before[c] = true end
-	local set = U.Status(mainPage, text)
-	for _, c in ipairs(mainPage:GetChildren()) do
-		if not before[c] and c:IsA("GuiObject") then
-			textRows[#textRows + 1] = c
-			c.Visible = false -- авто-игра при запуске выключена
-			-- поиск и сворачивание раздела возвращают видимость, поэтому прячем снова
-			track(c:GetPropertyChangedSignal("Visible"):Connect(function()
-				if not Settings.Auto and c.Visible then c.Visible = false end
-			end))
-		end
-	end
-	return set
+local setStatus = U.Status(mainPage, "Сначала включи авто-игру или подсказку")
+
+local hintRow -- строка про меню: видна, только когда включена авто-игра или подсказка
+local function updateHintRow()
+	if not hintRow then return end
+	if Settings.Auto or Settings.Hint then U.ui.refresh(mainPage) else hintRow.Visible = false end
 end
-local setStatus = textRow("Ожидание")
 U.newToggle(mainPage, "Авто-игра", "Сам делает ходы за твой цвет", "Auto", function(on)
-	if on then
-		U.ui.refresh(mainPage)
-	else
-		for _, row in ipairs(textRows) do row.Visible = false end
-	end
+	updateHintRow()
 	if on then U.notify("Лучше сверни меню хаба или отодвинь от доски. Иначе оно будет мигать во время ходов", nil, "Авто-игра") end
 end)
-textRow("Лучше сверни меню хаба или отодвинь от доски")
-U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint")
+do
+	local before = {}
+	for _, c in ipairs(mainPage:GetChildren()) do before[c] = true end
+	U.Status(mainPage, "Лучше сверни меню хаба или отодвинь от доски")
+	for _, c in ipairs(mainPage:GetChildren()) do
+		if not before[c] and c:IsA("GuiObject") then hintRow = c end
+	end
+	-- поиск и сворачивание раздела возвращают видимость, поэтому прячем снова
+	if hintRow then
+		track(hintRow:GetPropertyChangedSignal("Visible"):Connect(function()
+			if not (Settings.Auto or Settings.Hint) and hintRow.Visible then hintRow.Visible = false end
+		end))
+	end
+end
+U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint", updateHintRow)
 local COLORS = { "Авто", "Белые", "Чёрные" }
 U.newButton(mainPage, "Мой цвет", "Нажми, если бот перепутал цвет", COLORS[1], function(btn)
 	colorMode = colorMode % #COLORS + 1
@@ -313,7 +311,7 @@ U.newSlider(mainPage, "Сила (глубина расчёта)", "Depth", 1, 15
 U.newSlider(mainPage, "Пауза перед ходом", "Delay", 0, 8000, " мс", 100)
 U.newToggle(mainPage, "Случайная пауза", "Время на ход каждый раз разное", "RandomDelay")
 U.selectTab("Main")
-for _, row in ipairs(textRows) do row.Visible = false end
+updateHintRow()
 
 ---------------------------------------------------------------- Подсветка и клики
 local overlay = U.new("ScreenGui", { Name = "RoChessREZ_Overlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 998 }, U.gui.Parent)
@@ -407,8 +405,8 @@ task.spawn(function()
 			end
 		end
 		local ran, err = pcall(function()
+			if not (Settings.Auto or Settings.Hint) then hideMarks() setStatus("Сначала включи авто-игру или подсказку") return end
 			if over then hideMarks() setStatus(overText .. " Жду следующей партии…") return end
-			if not (Settings.Auto or Settings.Hint) then hideMarks() setStatus("Включи авто-игру или подсказку") return end
 			local s, why = readState()
 			if not s then hideMarks() setStatus(why) return end
 			if s.turn ~= s.me then hideMarks() setStatus("Ход соперника · ты за " .. (s.me == "w" and "белых" or "чёрных")) return end
