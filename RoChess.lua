@@ -99,11 +99,10 @@ local function isFlipped(b)
 	return false
 end
 
--- мой цвет: определяется один раз на партию. Новая партия = другой соперник или запись ходов началась заново,
--- поэтому переворот доски стрелкой (даже до первого хода) цвет не меняет
+-- мой цвет: панель с моим ником переворачивается вместе с доской, поэтому по паре «где ник» + «перевёрнута ли доска»
+-- цвет вычисляется заново в любой момент, ничего запоминать не нужно
 local colorMode = 1 -- 1 авто, 2 белые, 3 чёрные
-local myColor, lastPlies, lastOpponent = nil, 0, nil
-local lockAt, lastFlip, flipAt = 0, nil, 0
+local myColor, lastFlip, flipAt = nil, nil, 0
 local function updateColor()
 	local b = getBoard()
 	if not b then return end
@@ -113,30 +112,36 @@ local function updateColor()
 	local flipped = isFlipped(b)
 	if flipped ~= lastFlip then lastFlip, flipAt = flipped, os.clock() end
 
-	local plies, opponent, meBottom = 0, "", true
+	local meBottom
 	for _, d in ipairs(screen:GetDescendants()) do
-		if d:IsA("TextButton") and d.Name:match("^Ply%d+$") then
-			plies += 1
-		elseif d.Name == "PlayerBar" and d:IsA("GuiObject") and shown(d) then
+		if d.Name == "PlayerBar" and d:IsA("GuiObject") and shown(d) then
 			local label = d:FindFirstChild("Name", true)
-			if label and label:IsA("TextLabel") then
-				if label.Text == player.Name or label.Text == player.DisplayName then
-					meBottom = d.AbsolutePosition.Y > b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2
-				else
-					opponent = label.Text
-				end
+			if label and label:IsA("TextLabel") and (label.Text == player.Name or label.Text == player.DisplayName) then
+				meBottom = d.AbsolutePosition.Y > b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2
 			end
 		end
 	end
-
-	if not myColor or opponent ~= lastOpponent or plies < lastPlies then
-		lockAt = os.clock() + 1.5 -- даём игре самой развернуть доску
-	end
-	lastOpponent, lastPlies = opponent, plies
-	-- если панели игроков переворачиваются вместе с доской, meBottom это учитывает и при запуске посреди партии
-	if os.clock() < lockAt or opponent:find("Searching") then
+	if meBottom ~= nil then
 		myColor = (meBottom == not flipped) and "w" or "b"
+	elseif not myColor then
+		myColor = flipped and "b" or "w"
 	end
+end
+
+-- окно конца партии («You Won!» и кнопки под ним)
+local function gameResult()
+	local title, buttons = nil, false
+	for _, d in ipairs(player.PlayerGui:GetDescendants()) do
+		if (d:IsA("TextLabel") or d:IsA("TextButton")) and shown(d) then
+			local t = d.Text
+			if t:find("You Won") then title = "Ты победил! 🏆"
+			elseif t:find("You Lost") then title = "Ты проиграл"
+			elseif t == "Draw" or t:find("^Draw!") or t:find("Stalemate") then title = title or "Ничья"
+			elseif t:find("Play Again") or t:find("Rematch") or t:find("New Bot") or t:find("Back to lobby") then buttons = true
+			end
+		end
+	end
+	return buttons and title or nil
 end
 
 local function startSquare(i) -- что стоит на клетке i в начале партии
@@ -191,7 +196,6 @@ local function readState()
 	local b = getBoard()
 	if not b then return nil, "Доска не найдена" end
 	if os.clock() - flipAt < 0.8 then return nil, "Доска переворачивается…" end
-	if os.clock() < lockAt then return nil, "Определяю твой цвет…" end
 	local cells, isStart = readCells(b)
 	if not cells then return nil, "Не могу прочитать фигуры (поставь стандартные или начни новую партию)" end
 
@@ -348,10 +352,20 @@ end
 task.spawn(function()
 	local fenCache, move, fails, delayedFor = nil, nil, 0, nil
 	local flipSeen = 0
+	local result, resultAt = nil, 0
 	while alive do
 		task.wait(0.3)
 		pcall(updateColor) -- следим за цветом, даже когда всё выключено
+		if os.clock() - resultAt > 1 then
+			resultAt = os.clock()
+			local ok, r = pcall(gameResult)
+			if ok then
+				if r and r ~= result then U.notify(r, nil, "Партия окончена") end
+				result = r
+			end
+		end
 		local ran, err = pcall(function()
+			if result then hideMarks() setStatus(result) return end
 			if not (Settings.Auto or Settings.Hint) then hideMarks() setStatus("Включи авто-игру или подсказку") return end
 			local s, why = readState()
 			if not s then hideMarks() setStatus(why) return end
