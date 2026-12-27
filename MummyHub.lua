@@ -32,6 +32,7 @@ local GAMES = {
 		file = "RoChess.lua",
 		icon = "gameimages/rochess.png",
 		guiName = "RoChessREZ",
+		placeId = 130878180532794,
 		status = "ok",
 		about = "Меню для RoChess.\n\nЧто умеет:\n• Авто-игра: ходит за тебя ходами Stockfish\n• Подсказка: подсвечивает лучший ход\n• Настройка силы и паузы перед ходом\n• Работает через интернет-сервис Stockfish\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы в партиях против людей нарушают правила — есть риск бана.</font>",
 	},
