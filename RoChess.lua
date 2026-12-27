@@ -103,6 +103,7 @@ end
 -- цвет вычисляется заново в любой момент, ничего запоминать не нужно
 local colorMode = 1 -- 1 авто, 2 белые, 3 чёрные
 local myColor, lastFlip, flipAt = nil, nil, 0
+local plyCount = 0
 local function updateColor()
 	local b = getBoard()
 	if not b then return end
@@ -112,15 +113,18 @@ local function updateColor()
 	local flipped = isFlipped(b)
 	if flipped ~= lastFlip then lastFlip, flipAt = flipped, os.clock() end
 
-	local meBottom
+	local meBottom, plies = nil, 0
 	for _, d in ipairs(screen:GetDescendants()) do
-		if d.Name == "PlayerBar" and d:IsA("GuiObject") and shown(d) then
+		if d:IsA("TextButton") and d.Name:match("^Ply%d+$") then
+			plies += 1
+		elseif d.Name == "PlayerBar" and d:IsA("GuiObject") and shown(d) then
 			local label = d:FindFirstChild("Name", true)
 			if label and label:IsA("TextLabel") and (label.Text == player.Name or label.Text == player.DisplayName) then
 				meBottom = d.AbsolutePosition.Y > b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2
 			end
 		end
 	end
+	plyCount = plies
 	if meBottom ~= nil then
 		myColor = (meBottom == not flipped) and "w" or "b"
 	elseif not myColor then
@@ -202,15 +206,15 @@ local function readState()
 	local turn, ep = nil, "-"
 	local hl = b.Squares:FindFirstChild("Highlights")
 	local from, to = hl and hl:FindFirstChild("LastFrom"), hl and hl:FindFirstChild("LastTo")
-	if to and to.Visible and to:GetAttribute("Key") then
+	if isStart then
+		turn = "w"
+	elseif to and to.Visible and to:GetAttribute("Key") then
 		local t = to:GetAttribute("Key") - 1
 		local p = cells[t]
 		if not p then return nil, "Жду конца хода" end
 		turn = p == p:upper() and "b" or "w"
 		local f = from and from:GetAttribute("Key")
 		if f and p:lower() == "p" and math.abs(t - (f - 1)) == 16 then ep = sqName((t + f - 1) // 2) end
-	elseif isStart then
-		turn = "w"
 	else
 		return nil, "Не понятно, чей ход: жду следующий ход"
 	end
@@ -272,11 +276,32 @@ end
 local mainPage = U.newPage("Main")
 U.newTab("Main", "Main")
 U.section(mainPage, "ИГРА")
-local setStatus = U.Status(mainPage, "Ожидание")
+local textRows = {} -- строки с текстом, которые не нужны во время авто-игры
+local function textRow(text)
+	local before = {}
+	for _, c in ipairs(mainPage:GetChildren()) do before[c] = true end
+	local set = U.Status(mainPage, text)
+	for _, c in ipairs(mainPage:GetChildren()) do
+		if not before[c] and c:IsA("GuiObject") then
+			textRows[#textRows + 1] = c
+			-- поиск и сворачивание раздела возвращают видимость, поэтому прячем снова
+			track(c:GetPropertyChangedSignal("Visible"):Connect(function()
+				if Settings.Auto and c.Visible then c.Visible = false end
+			end))
+		end
+	end
+	return set
+end
+local setStatus = textRow("Ожидание")
 U.newToggle(mainPage, "Авто-игра", "Сам делает ходы за твой цвет", "Auto", function(on)
+	if on then
+		for _, row in ipairs(textRows) do row.Visible = false end
+	else
+		U.ui.refresh(mainPage)
+	end
 	if on then U.notify("Лучше сверни меню хаба или отодвинь от доски. Иначе оно будет мигать во время ходов", nil, "Авто-игра") end
 end)
-U.Status(mainPage, "Лучше сверни меню хаба или отодвинь от доски")
+textRow("Лучше сверни меню хаба или отодвинь от доски")
 U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint")
 local COLORS = { "Авто", "Белые", "Чёрные" }
 U.newButton(mainPage, "Мой цвет", "Нажми, если бот перепутал цвет", COLORS[1], function(btn)
@@ -353,6 +378,8 @@ task.spawn(function()
 	local fenCache, move, fails, delayedFor = nil, nil, 0, nil
 	local flipSeen = 0
 	local result, resultAt = nil, 0
+	local over, endPlies, overText, retryAt = false, 0, "", 0
+	local function reset() fenCache, move, fails, delayedFor, retryAt = nil, nil, 0, nil, 0 hideMarks() end
 	while alive do
 		task.wait(0.3)
 		pcall(updateColor) -- следим за цветом, даже когда всё выключено
@@ -360,12 +387,25 @@ task.spawn(function()
 			resultAt = os.clock()
 			local ok, r = pcall(gameResult)
 			if ok then
-				if r and r ~= result then U.notify(r, nil, "Партия окончена") end
+				if r and r ~= result then -- окно итога только что появилось
+					over, endPlies, overText = true, plyCount, r
+					U.notify(r .. " Жду следующей партии…", nil, "Партия окончена")
+					reset()
+				end
 				result = r
 			end
 		end
+		if over then -- новая партия: запись ходов началась заново или доска вернулась в начало
+			local b = getBoard()
+			local _, isStart = nil, false
+			if b then _, isStart = readCells(b) end
+			if plyCount < endPlies or (not result and isStart and plyCount == 0) then
+				over = false
+				reset()
+			end
+		end
 		local ran, err = pcall(function()
-			if result then hideMarks() setStatus(result) return end
+			if over then hideMarks() setStatus(overText .. " Жду следующей партии…") return end
 			if not (Settings.Auto or Settings.Hint) then hideMarks() setStatus("Включи авто-игру или подсказку") return end
 			local s, why = readState()
 			if not s then hideMarks() setStatus(why) return end
@@ -379,14 +419,15 @@ task.spawn(function()
 			if not move then
 				setStatus("Думаю…")
 				move = askEngine(s.fen)
-				if not move then setStatus("Stockfish не ответил или партия окончена") task.wait(3) return end
+				if not move then setStatus("Жду следующей партии… (нет хода от Stockfish)") task.wait(3) return end
 				s2 = readState()
 				if not s2 or s2.fen ~= s.fen then return end
 			end
 			if Settings.Hint then showMarks(s.board, move) else hideMarks() end
 			local text = move:sub(1, 2) .. " → " .. move:sub(3, 4)
 			if not Settings.Auto then setStatus("Лучший ход: " .. text) return end
-			if fails >= 2 then setStatus("Не получилось сходить " .. text .. ". Проверь сдвиг клика") return end
+			-- после двух промахов не сдаёмся, а пробуем реже: партия могла ещё не начаться
+			if fails >= 2 and os.clock() < retryAt then setStatus("Жду начала партии…") return end
 
 			if delayedFor ~= s.fen then
 				delayedFor = s.fen
@@ -402,7 +443,12 @@ task.spawn(function()
 				task.wait(0.2)
 				ok, msg = click(s2.board, move:sub(3, 4))
 			end
-			if not ok then setStatus(msg) return end
+			if not ok then
+				if fails == 0 then U.notify(msg) end
+				setStatus(msg)
+				fails, retryAt = math.max(fails, 1) + 1, os.clock() + 4
+				return
+			end
 			if #move == 5 then
 				local names = { q = "ферзя", r = "ладью", b = "слона", n = "коня" }
 				U.notify("Превращение пешки: выбери " .. names[move:sub(5)])
@@ -413,6 +459,7 @@ task.spawn(function()
 				if after and after.fen ~= s.fen then return end
 			end
 			fails += 1
+			retryAt = os.clock() + 4
 		end)
 		if not ran then setStatus("Ошибка: " .. tostring(err)) task.wait(2) end
 	end
