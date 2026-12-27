@@ -28,6 +28,14 @@ local GAMES_LIST_URL = GITHUB_RAW .. "games.lua"  -- список игр леж�
 -- 3) Запасной список игр (копия games.lua). Основной список хаб берёт из games.lua в репозитории.
 local GAMES = {
 	{
+		name = "RoChess",
+		file = "RoChess.lua",
+		icon = "gameimages/rochess.png",
+		guiName = "RoChessREZ",
+		status = "ok",
+		about = "Меню для RoChess.\n\nЧто умеет:\n• Авто-игра: ходит за тебя ходами Stockfish\n• Подсказка: подсвечивает лучший ход\n• Настройка силы и паузы перед ходом\n• Работает через интернет-сервис Stockfish\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы в партиях против людей нарушают правила — есть риск бана.</font>",
+	},
+	{
 		name = "The Button",
 		file = "TheButton.lua",
 		icon = "gameimages/thebutton.png",
