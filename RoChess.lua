@@ -99,23 +99,44 @@ local function isFlipped(b)
 	return false
 end
 
--- мой цвет запоминается в начале партии, поэтому переворот доски стрелкой на него не влияет
+-- мой цвет: определяется один раз на партию. Новая партия = другой соперник или запись ходов началась заново,
+-- поэтому переворот доски стрелкой (даже до первого хода) цвет не меняет
 local colorMode = 1 -- 1 авто, 2 белые, 3 чёрные
-local myColor, lastPlies = nil, 0
+local myColor, lastPlies, lastOpponent = nil, 0, nil
+local lockAt, lastFlip, flipAt = 0, nil, 0
 local function updateColor()
 	local b = getBoard()
 	if not b then return end
 	local screen = b:FindFirstAncestorWhichIsA("LayerCollector")
-	local list = screen and screen:FindFirstChild("MoveList", true)
-	local plies = 0
-	if list then
-		for _, d in ipairs(list:GetDescendants()) do
-			if d:IsA("TextButton") and d.Name:match("^Ply%d+$") then plies += 1 end
+	if not screen then return end
+
+	local flipped = isFlipped(b)
+	if flipped ~= lastFlip then lastFlip, flipAt = flipped, os.clock() end
+
+	local plies, opponent, meBottom = 0, "", true
+	for _, d in ipairs(screen:GetDescendants()) do
+		if d:IsA("TextButton") and d.Name:match("^Ply%d+$") then
+			plies += 1
+		elseif d.Name == "PlayerBar" and d:IsA("GuiObject") and shown(d) then
+			local label = d:FindFirstChild("Name", true)
+			if label and label:IsA("TextLabel") then
+				if label.Text == player.Name or label.Text == player.DisplayName then
+					meBottom = d.AbsolutePosition.Y > b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2
+				else
+					opponent = label.Text
+				end
+			end
 		end
 	end
-	-- до второго полухода или в новой партии игра сама ставит твой цвет вниз
-	if not myColor or plies <= 1 or plies < lastPlies then myColor = isFlipped(b) and "b" or "w" end
-	lastPlies = plies
+
+	if not myColor or opponent ~= lastOpponent or plies < lastPlies then
+		lockAt = os.clock() + 1.5 -- даём игре самой развернуть доску
+	end
+	lastOpponent, lastPlies = opponent, plies
+	-- если панели игроков переворачиваются вместе с доской, meBottom это учитывает и при запуске посреди партии
+	if os.clock() < lockAt or opponent:find("Searching") then
+		myColor = (meBottom == not flipped) and "w" or "b"
+	end
 end
 
 local function startSquare(i) -- что стоит на клетке i в начале партии
@@ -169,6 +190,8 @@ local function sqName(i) return string.char(97 + i % 8) .. (i // 8 + 1) end
 local function readState()
 	local b = getBoard()
 	if not b then return nil, "Доска не найдена" end
+	if os.clock() - flipAt < 0.8 then return nil, "Доска переворачивается…" end
+	if os.clock() < lockAt then return nil, "Определяю твой цвет…" end
 	local cells, isStart = readCells(b)
 	if not cells then return nil, "Не могу прочитать фигуры (поставь стандартные или начни новую партию)" end
 
@@ -252,7 +275,7 @@ end)
 U.Status(mainPage, "Лучше сверни меню хаба или отодвинь от доски")
 U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint")
 local COLORS = { "Авто", "Белые", "Чёрные" }
-U.newButton(mainPage, "Мой цвет", "Выбери вручную, если запустил посреди партии", COLORS[1], function(btn)
+U.newButton(mainPage, "Мой цвет", "Нажми, если бот перепутал цвет", COLORS[1], function(btn)
 	colorMode = colorMode % #COLORS + 1
 	btn.Text = COLORS[colorMode]
 end)
@@ -324,6 +347,7 @@ end
 ---------------------------------------------------------------- Основной цикл
 task.spawn(function()
 	local fenCache, move, fails, delayedFor = nil, nil, 0, nil
+	local flipSeen = 0
 	while alive do
 		task.wait(0.3)
 		pcall(updateColor) -- следим за цветом, даже когда всё выключено
@@ -331,11 +355,12 @@ task.spawn(function()
 			if not (Settings.Auto or Settings.Hint) then hideMarks() setStatus("Включи авто-игру или подсказку") return end
 			local s, why = readState()
 			if not s then hideMarks() setStatus(why) return end
-			if s.turn ~= s.me then hideMarks() setStatus("Ход соперника") return end
+			if s.turn ~= s.me then hideMarks() setStatus("Ход соперника · ты за " .. (s.me == "w" and "белых" or "чёрных")) return end
 			task.wait(0.25) -- позиция должна устояться
 			local s2 = readState()
 			if not s2 or s2.fen ~= s.fen then return end
 
+			if flipSeen ~= flipAt then flipSeen, fails = flipAt, 0 end -- после переворота пробуем ходить заново
 			if fenCache ~= s.fen then fenCache, move, fails, delayedFor = s.fen, nil, 0, nil hideMarks() end
 			if not move then
 				setStatus("Думаю…")
