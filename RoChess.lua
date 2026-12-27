@@ -276,7 +276,7 @@ end
 local mainPage = U.newPage("Main")
 U.newTab("Main", "Main")
 U.section(mainPage, "ИГРА")
-local textRows = {} -- строки с текстом, которые не нужны во время авто-игры
+local textRows = {} -- строки с текстом, видны только во время авто-игры
 local function textRow(text)
 	local before = {}
 	for _, c in ipairs(mainPage:GetChildren()) do before[c] = true end
@@ -284,9 +284,10 @@ local function textRow(text)
 	for _, c in ipairs(mainPage:GetChildren()) do
 		if not before[c] and c:IsA("GuiObject") then
 			textRows[#textRows + 1] = c
+			c.Visible = false -- авто-игра при запуске выключена
 			-- поиск и сворачивание раздела возвращают видимость, поэтому прячем снова
 			track(c:GetPropertyChangedSignal("Visible"):Connect(function()
-				if Settings.Auto and c.Visible then c.Visible = false end
+				if not Settings.Auto and c.Visible then c.Visible = false end
 			end))
 		end
 	end
@@ -295,9 +296,9 @@ end
 local setStatus = textRow("Ожидание")
 U.newToggle(mainPage, "Авто-игра", "Сам делает ходы за твой цвет", "Auto", function(on)
 	if on then
-		for _, row in ipairs(textRows) do row.Visible = false end
-	else
 		U.ui.refresh(mainPage)
+	else
+		for _, row in ipairs(textRows) do row.Visible = false end
 	end
 	if on then U.notify("Лучше сверни меню хаба или отодвинь от доски. Иначе оно будет мигать во время ходов", nil, "Авто-игра") end
 end)
@@ -312,6 +313,7 @@ U.newSlider(mainPage, "Сила (глубина расчёта)", "Depth", 1, 15
 U.newSlider(mainPage, "Пауза перед ходом", "Delay", 0, 8000, " мс", 100)
 U.newToggle(mainPage, "Случайная пауза", "Время на ход каждый раз разное", "RandomDelay")
 U.selectTab("Main")
+for _, row in ipairs(textRows) do row.Visible = false end
 
 ---------------------------------------------------------------- Подсветка и клики
 local overlay = U.new("ScreenGui", { Name = "RoChessREZ_Overlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 998 }, U.gui.Parent)
