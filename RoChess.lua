@@ -279,8 +279,13 @@ U.section(mainPage, "ИГРА")
 local setStatus = U.Status(mainPage, "Сначала включи авто-игру или подсказку")
 
 local hintRow -- строка про меню: видна, только когда включена авто-игра или подсказка
+local hintCard, orderTop, orderBottom
 local function updateHintRow()
-	if not hintRow then return end
+	if not hintRow or not hintCard then return end
+	-- только подсказка: строка под ней; авто-игра (одна или вместе с подсказкой): строка под авто-игрой
+	local below = Settings.Hint and not Settings.Auto
+	hintRow.LayoutOrder = below and orderBottom or orderTop
+	hintCard.LayoutOrder = below and orderTop or orderBottom
 	if Settings.Auto or Settings.Hint then U.ui.refresh(mainPage) else hintRow.Visible = false end
 end
 U.newToggle(mainPage, "Авто-игра", "Сам делает ходы за твой цвет", "Auto", function(on)
@@ -301,7 +306,11 @@ do
 		end))
 	end
 end
-U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint", updateHintRow)
+hintCard = U.newToggle(mainPage, "Подсказка", "Подсвечивает лучший ход на доске", "Hint", function(on)
+	updateHintRow()
+	if on then U.notify("Лучше сверни меню хаба или отодвинь от доски, чтобы видеть подсветку хода", nil, "Подсказка") end
+end)
+if hintRow then orderTop, orderBottom = hintRow.LayoutOrder, hintCard.LayoutOrder end
 local COLORS = { "Авто", "Белые", "Чёрные" }
 U.newButton(mainPage, "Мой цвет", "Нажми, если бот перепутал цвет", COLORS[1], function(btn)
 	colorMode = colorMode % #COLORS + 1
