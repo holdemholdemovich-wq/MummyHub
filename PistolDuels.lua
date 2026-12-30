@@ -127,50 +127,7 @@ do
 			return ch, hum, hrp
 		end
 	end
-	local teammates = {} -- из Scoreboard: [игрок] = true/false
-	local function mate(plr) return teammates[plr] == true or (player.Team ~= nil and plr.Team == player.Team) end
-
-	-- команды берутся из таблицы счёта: имена между «YOUR TEAM» и «OPPONENTS» — свои
-	local headYour, headOpp
-	local nextSearch = 0
-	local function shownGui(o)
-		while o and o:IsA("GuiObject") do
-			if not o.Visible then return false end
-			o = o.Parent
-		end
-		while o and not o:IsA("LayerCollector") do o = o.Parent end
-		return o ~= nil and o.Enabled
-	end
-	local function findHeaders()
-		if headYour and headYour.Parent and headOpp and headOpp.Parent then return true end
-		headYour, headOpp = nil, nil
-		-- полный обход интерфейса тяжёлый: ищем таблицу не чаще раза в 5 секунд
-		if os.clock() < nextSearch then return false end
-		nextSearch = os.clock() + 5
-		local pgui = player:FindFirstChild("PlayerGui")
-		for _, d in ipairs(pgui and pgui:GetDescendants() or {}) do
-			if d:IsA("TextLabel") then
-				local t = d.Text:upper()
-				if t:find("YOUR TEAM", 1, true) then headYour = d elseif t:find("OPPONENTS", 1, true) then headOpp = d end
-			end
-		end
-		return headYour ~= nil and headOpp ~= nil
-	end
-	local function readScoreboard()
-		if not findHeaders() or not (shownGui(headYour) and shownGui(headOpp)) then return end
-		local top, mid = headYour.AbsolutePosition.Y, headOpp.AbsolutePosition.Y
-		if mid <= top then return end
-		local byName = {}
-		for _, plr in ipairs(Players:GetPlayers()) do byName[plr.Name], byName[plr.DisplayName] = plr, plr end
-		local screen = headYour:FindFirstAncestorWhichIsA("LayerCollector")
-		for _, d in ipairs(screen:GetDescendants()) do
-			local plr = d:IsA("TextLabel") and byName[d.Text]
-			if plr and plr ~= player and shownGui(d) then
-				local y = d.AbsolutePosition.Y
-				if y > top then teammates[plr] = y < mid end
-			end
-		end
-	end
+	local function mate(plr) return player.Team ~= nil and plr.Team == player.Team end
 
 	---------------------------------------- видимость
 	local rp = RaycastParams.new()
@@ -443,12 +400,7 @@ do
 	end
 	local running = true
 	task.spawn(function()
-		local nextBoard = 0
 		while running do
-			if os.clock() >= nextBoard then
-				nextBoard = os.clock() + 0.5
-				if (P.Aim and P.AimTeam) or (P.ESP and P.ESPTeam) then pcall(readScoreboard) end
-			end
 			local cam = workspace.CurrentCamera
 			if cam then
 				for _, plr in ipairs(Players:GetPlayers()) do
@@ -479,7 +431,7 @@ do
 	newToggle(combatPage, "Показывать круг FOV", "Зелёный, когда есть цель", "ShowFOV")
 	newSlider(combatPage, "Радиус FOV", "FOV", 30, 500, " px", 5)
 	section(combatPage, "ФИЛЬТРЫ")
-	newToggle(combatPage, "Team Check", "Открой Scoreboard в начале матча", "AimTeam")
+	newToggle(combatPage, "Team Check", "Пока может не определять союзников", "AimTeam")
 	newToggle(combatPage, "Проверка стен", "Только видимые цели", "WallCheck")
 	newSlider(combatPage, "Макс. дистанция", "AimDistance", 50, 2000, " ст.", 50)
 	section(combatPage, "AUTO FIRE")
@@ -493,7 +445,7 @@ do
 	newToggle(renderPage, "Ники", "Имя над игроком", "ESPNames")
 	newToggle(renderPage, "Здоровье", "Полоска слева", "ESPHealth")
 	newToggle(renderPage, "Дистанция", "Под игроком", "ESPDist")
-	newToggle(renderPage, "Team Check", "Открой Scoreboard в начале матча", "ESPTeam")
+	newToggle(renderPage, "Team Check", "Пока может не определять союзников", "ESPTeam")
 	newSlider(renderPage, "Дальность ESP", "ESPDistance", 100, 3000, " ст.", 50)
 
 	---------------------------------------- бинды
