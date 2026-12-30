@@ -127,7 +127,15 @@ do
 			return ch, hum, hrp
 		end
 	end
-	local function mate(plr) return player.Team ~= nil and plr.Team == player.Team end
+	-- игра помечает игроков атрибутами: PDMode, PDMatch (номер матча), PDTeam (1 или 2)
+	local function inMatch(plr) -- во время дуэли учитываются только участники моего матча
+		if player:GetAttribute("PDMode") ~= "Duel" then return true end
+		return plr:GetAttribute("PDMatch") == player:GetAttribute("PDMatch")
+	end
+	local function mate(plr)
+		local team = player:GetAttribute("PDTeam")
+		return team ~= nil and inMatch(plr) and plr:GetAttribute("PDTeam") == team
+	end
 
 	---------------------------------------- видимость
 	local rp = RaycastParams.new()
@@ -161,7 +169,7 @@ do
 
 	-- возвращает часть тела и расстояние от центра экрана, если игрок подходит под фильтры
 	local function check(cam, center, plr, radius)
-		if plr == player or not plr.Parent or (P.AimTeam and mate(plr)) then return end
+		if plr == player or not plr.Parent or not inMatch(plr) or (P.AimTeam and mate(plr)) then return end
 		local ch = alive_(plr)
 		if not ch or ch:FindFirstChildOfClass("ForceField") then return end
 		local best, bd
@@ -367,7 +375,7 @@ do
 		local cam = workspace.CurrentCamera
 		for plr, o in pairs(objs) do
 			local ch, _, hrp = alive_(plr)
-			if cam and P.ESP and P.ESPSkeleton and hrp and not (P.ESPTeam and mate(plr))
+			if cam and P.ESP and P.ESPSkeleton and hrp and inMatch(plr) and not (P.ESPTeam and mate(plr))
 				and (hrp.Position - cam.CFrame.Position).Magnitude <= P.ESPDistance then
 				drawSkeleton(o, ch, cam)
 			else
@@ -385,7 +393,7 @@ do
 	local function updateEsp(plr, o, cam)
 		local ch, hum, hrp = alive_(plr)
 		local d = hrp and (hrp.Position - cam.CFrame.Position).Magnitude
-		local show = P.ESP and d ~= nil and d <= P.ESPDistance and not (P.ESPTeam and mate(plr))
+		local show = P.ESP and inMatch(plr) and d ~= nil and d <= P.ESPDistance and not (P.ESPTeam and mate(plr))
 		o.box.Enabled = show and (P.ESPBoxes or P.ESPHealth)
 		o.tag.Enabled = show and (P.ESPNames or P.ESPDist)
 		if not show then clearBody(o) return end
@@ -404,7 +412,7 @@ do
 			local cam = workspace.CurrentCamera
 			if cam then
 				for _, plr in ipairs(Players:GetPlayers()) do
-					if plr ~= player and (P.ESP or objs[plr]) then pcall(updateEsp, plr, objs[plr] or make(plr), cam) end
+					if plr ~= player and ((P.ESP and inMatch(plr)) or objs[plr]) then pcall(updateEsp, plr, objs[plr] or make(plr), cam) end
 				end
 			end
 			task.wait(0.1)
@@ -431,7 +439,7 @@ do
 	newToggle(combatPage, "Показывать круг FOV", "Зелёный, когда есть цель", "ShowFOV")
 	newSlider(combatPage, "Радиус FOV", "FOV", 30, 500, " px", 5)
 	section(combatPage, "ФИЛЬТРЫ")
-	newToggle(combatPage, "Team Check", "Пока может не определять союзников", "AimTeam")
+	newToggle(combatPage, "Team Check", "Не целиться в свою команду", "AimTeam")
 	newToggle(combatPage, "Проверка стен", "Только видимые цели", "WallCheck")
 	newSlider(combatPage, "Макс. дистанция", "AimDistance", 50, 2000, " ст.", 50)
 	section(combatPage, "AUTO FIRE")
@@ -445,7 +453,7 @@ do
 	newToggle(renderPage, "Ники", "Имя над игроком", "ESPNames")
 	newToggle(renderPage, "Здоровье", "Полоска слева", "ESPHealth")
 	newToggle(renderPage, "Дистанция", "Под игроком", "ESPDist")
-	newToggle(renderPage, "Team Check", "Пока может не определять союзников", "ESPTeam")
+	newToggle(renderPage, "Team Check", "Не показывать свою команду", "ESPTeam")
 	newSlider(renderPage, "Дальность ESP", "ESPDistance", 100, 3000, " ст.", 50)
 
 	---------------------------------------- бинды
