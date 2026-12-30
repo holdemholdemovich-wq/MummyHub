@@ -2,6 +2,15 @@
 -- Чтобы добавить игру: загрузи файл скрипта в репозиторий и допиши сюда новый блок { ... }.
 return {
 	{
+		name = "Pistol Duels",
+		file = "PistolDuels.lua",
+		icon = "gameimages/pistolduels.png",
+		guiName = "PistolDuelsREZ",
+		placeId = 82835505740239,
+		status = "ok",
+		about = "Меню для Pistol Duels.\n\nЧто умеет:\n• Combat: аимбот с кругом FOV, Auto Fire, проверка стен, Team Check\n• Visual: ESP, скелеты, подсветка, боксы, ники, здоровье\n• Player: скорость, прыжок, полёт, noclip\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы в матчах против людей нарушают правила — есть риск бана.</font>",
+	},
+	{
 		name = "RoChess",
 		file = "RoChess.lua",
 		icon = "gameimages/rochess.png",

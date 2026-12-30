@@ -28,6 +28,15 @@ local GAMES_LIST_URL = GITHUB_RAW .. "games.lua"  -- список игр леж�
 -- 3) Запасной список игр (копия games.lua). Основной список хаб берёт из games.lua в репозитории.
 local GAMES = {
 	{
+		name = "Pistol Duels",
+		file = "PistolDuels.lua",
+		icon = "gameimages/pistolduels.png",
+		guiName = "PistolDuelsREZ",
+		placeId = 82835505740239,
+		status = "ok",
+		about = "Меню для Pistol Duels.\n\nЧто умеет:\n• Combat: аимбот с кругом FOV, Auto Fire, проверка стен, Team Check\n• Visual: ESP, скелеты, подсветка, боксы, ники, здоровье\n• Player: скорость, прыжок, полёт, noclip\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы в матчах против людей нарушают правила — есть риск бана.</font>",
+	},
+	{
 		name = "RoChess",
 		file = "RoChess.lua",
 		icon = "gameimages/rochess.png",
@@ -526,10 +535,15 @@ do
 end
 
 ---------------------------------------------------------------- Updates
+local function gameNames() -- список берётся из каталога, вручную вписывать не нужно
+	local t = {}
+	for _, g in ipairs(GAMES) do t[#t + 1] = g.name end
+	return table.concat(t, ", ")
+end
 local CHANGELOG = {
 	{ v = "v1.0", date = "Декабрь 2026", items = {
 		"Представляем первый официальный релиз MummyHub — единой платформы для мобильных устройств и ПК.",
-		"Поддерживаются 6 игр: The Button, Build A Boat For Treasure, Word Game [RU], Tower of Hell, 99 Nights in the Forest и Казанский Феномен.",
+		"Игр в каталоге: " .. #GAMES .. " — " .. gameNames() .. ".",
 		"Реализованы поиск по каталогу и раздел избранного для быстрого доступа.",
 		"Добавлен раздел Player с настройками передвижения персонажа.",
 		"Разработан фирменный интерфейс с экраном загрузки и адаптивной кнопкой свёрнутого меню.",
