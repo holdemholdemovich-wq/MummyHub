@@ -122,9 +122,51 @@ do
 		local ch = plr.Character
 		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 		local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
-		if hum and hrp and hum.Health > 0 then return ch, hum, hrp end
+		local torso = ch and (ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso"))
+		if hum and hrp and hum.Health > 0 and ch:IsDescendantOf(workspace) and not (torso and torso.Transparency >= 1) then
+			return ch, hum, hrp
+		end
 	end
-	local function mate(plr) return player.Team ~= nil and plr.Team == player.Team end
+	local teammates = {} -- из Scoreboard: [игрок] = true/false
+	local function mate(plr) return teammates[plr] == true or (player.Team ~= nil and plr.Team == player.Team) end
+
+	-- команды берутся из таблицы счёта: имена между «YOUR TEAM» и «OPPONENTS» — свои
+	local headYour, headOpp
+	local function shownGui(o)
+		while o and o:IsA("GuiObject") do
+			if not o.Visible then return false end
+			o = o.Parent
+		end
+		while o and not o:IsA("LayerCollector") do o = o.Parent end
+		return o ~= nil and o.Enabled
+	end
+	local function findHeaders()
+		if headYour and headYour.Parent and headOpp and headOpp.Parent then return true end
+		headYour, headOpp = nil, nil
+		local pgui = player:FindFirstChild("PlayerGui")
+		for _, d in ipairs(pgui and pgui:GetDescendants() or {}) do
+			if d:IsA("TextLabel") then
+				local t = d.Text:upper()
+				if t:find("YOUR TEAM", 1, true) then headYour = d elseif t:find("OPPONENTS", 1, true) then headOpp = d end
+			end
+		end
+		return headYour ~= nil and headOpp ~= nil
+	end
+	local function readScoreboard()
+		if not findHeaders() or not (shownGui(headYour) and shownGui(headOpp)) then return end
+		local top, mid = headYour.AbsolutePosition.Y, headOpp.AbsolutePosition.Y
+		if mid <= top then return end
+		local byName = {}
+		for _, plr in ipairs(Players:GetPlayers()) do byName[plr.Name], byName[plr.DisplayName] = plr, plr end
+		local screen = headYour:FindFirstAncestorWhichIsA("LayerCollector")
+		for _, d in ipairs(screen:GetDescendants()) do
+			local plr = d:IsA("TextLabel") and byName[d.Text]
+			if plr and plr ~= player and shownGui(d) then
+				local y = d.AbsolutePosition.Y
+				if y > top then teammates[plr] = y < mid end
+			end
+		end
+	end
 
 	---------------------------------------- видимость
 	local rp = RaycastParams.new()
@@ -290,52 +332,91 @@ do
 			return new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 14),
 				Font = Enum.Font.GothamBold, TextSize = size, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, Text = "" }, tag)
 		end
-		local o = { box = box, tag = tag, edges = edges, bg = bg, hp = hp, name = text(0, 13), dist = text(14, 11) }
+		local o = { lines = {}, box = box, tag = tag, edges = edges, bg = bg, hp = hp, name = text(0, 13), dist = text(14, 11) }
 		objs[plr] = o
 		return o
 	end
-	local BONES = { "Head", "UpperTorso", "LowerTorso", "Torso", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm",
-		"LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
 	local function clearBody(o)
-		for _, a in ipairs(o.bones or {}) do a:Destroy() end
-		if o.cham then o.cham:Destroy() end
-		o.bones, o.cham, o.char, o.count = nil, nil, nil, nil
+		if o.cham then o.cham:Destroy() o.cham = nil end
+		for _, l in ipairs(o.lines) do l.Visible = false end
 	end
 	local function updateBody(o, ch)
-		local parts = {}
-		for _, n in ipairs(BONES) do
-			local part = ch:FindFirstChild(n)
-			if part and part:IsA("BasePart") then parts[#parts + 1] = part end
-		end
-		if o.char ~= ch or o.count ~= #parts then
-			clearBody(o)
-			o.char, o.count = ch, #parts
-		end
-		if P.ESPSkeleton and not o.bones then
-			o.bones = {}
-			for _, part in ipairs(parts) do
-				local h = part.Size.Y
-				local a
-				if part.Name == "Head" then
-					a = new("SphereHandleAdornment", { Radius = 0.35 }, folder)
-				else
-					a = new("LineHandleAdornment", { Length = h, Thickness = 3,
-						CFrame = CFrame.new(0, h / 2, 0) * CFrame.Angles(-math.pi / 2, 0, 0) }, folder)
-				end
-				a.Adornee, a.AlwaysOnTop, a.ZIndex = part, true, 5
-				o.bones[#o.bones + 1] = a
-			end
-		end
-		for _, a in ipairs(o.bones or {}) do a.Visible, a.Color3 = P.ESPSkeleton, P.Colors.ESPBoxes end
+		if o.cham and o.cham.Adornee ~= ch then o.cham:Destroy() o.cham = nil end
 		if P.ESPChams and not o.cham then
 			o.cham = new("Highlight", { Adornee = ch, FillTransparency = 0.7, OutlineColor = Color3.new(1, 1, 1),
 				DepthMode = Enum.HighlightDepthMode.AlwaysOnTop }, folder)
 		end
 		if o.cham then o.cham.Enabled, o.cham.FillColor = P.ESPChams, P.Colors.ESPBoxes end
 	end
+
+	-- пары суставов {часть, высота точки внутри части: 0.5 верх, -0.5 низ}
+	local function joint(ch, name, y)
+		local part = ch:FindFirstChild(name)
+		return part and (part.CFrame * Vector3.new(0, part.Size.Y * y, 0))
+	end
+	local function bones(ch)
+		local list = {}
+		local function chain(...)
+			local prev
+			for _, p in ipairs({ ... }) do
+				if prev then list[#list + 1] = { prev, p } end
+				prev = p
+			end
+		end
+		if ch:FindFirstChild("UpperTorso") then
+			local neck, pelvis = joint(ch, "UpperTorso", 0.4), joint(ch, "LowerTorso", 0)
+			chain(joint(ch, "Head", 0), neck, pelvis)
+			for _, side in ipairs({ "Left", "Right" }) do
+				chain(neck, joint(ch, side .. "UpperArm", 0.3), joint(ch, side .. "LowerArm", 0.4), joint(ch, side .. "Hand", 0))
+				chain(pelvis, joint(ch, side .. "UpperLeg", 0.4), joint(ch, side .. "LowerLeg", 0.4), joint(ch, side .. "Foot", 0))
+			end
+		else
+			local neck, pelvis = joint(ch, "Torso", 0.4), joint(ch, "Torso", -0.4)
+			chain(joint(ch, "Head", 0), neck, pelvis)
+			for _, side in ipairs({ "Left ", "Right " }) do
+				chain(neck, joint(ch, side .. "Arm", 0.35), joint(ch, side .. "Arm", -0.45))
+				chain(pelvis, joint(ch, side .. "Leg", 0.35), joint(ch, side .. "Leg", -0.45))
+			end
+		end
+		return list
+	end
+	local function drawSkeleton(o, ch, cam)
+		local n = 0
+		for _, b in ipairs(bones(ch)) do
+			local a, c = cam:WorldToViewportPoint(b[1]), cam:WorldToViewportPoint(b[2])
+			if a.Z > 0 and c.Z > 0 then
+				n += 1
+				local l = o.lines[n]
+				if not l then
+					l = frame(overlay, { AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 0 })
+					o.lines[n] = l
+				end
+				local dx, dy = c.X - a.X, c.Y - a.Y
+				l.Position = UDim2.fromOffset((a.X + c.X) / 2, (a.Y + c.Y) / 2)
+				l.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1, 2)
+				l.Rotation = math.deg(math.atan2(dy, dx))
+				l.BackgroundColor3, l.Visible = P.Colors.ESPBoxes, true
+			end
+		end
+		for i = n + 1, #o.lines do o.lines[i].Visible = false end
+	end
+	local SKEL_STEP = "PistolDuelsREZ_Skeleton"
+	pcall(function() RunService:UnbindFromRenderStep(SKEL_STEP) end)
+	RunService:BindToRenderStep(SKEL_STEP, Enum.RenderPriority.Camera.Value + 2, function()
+		local cam = workspace.CurrentCamera
+		for plr, o in pairs(objs) do
+			local ch, _, hrp = alive_(plr)
+			if cam and P.ESP and P.ESPSkeleton and hrp and not (P.ESPTeam and mate(plr))
+				and (hrp.Position - cam.CFrame.Position).Magnitude <= P.ESPDistance then
+				drawSkeleton(o, ch, cam)
+			else
+				for _, l in ipairs(o.lines) do l.Visible = false end
+			end
+		end
+	end)
 	local function drop(plr)
 		local o = objs[plr]
-		if o then clearBody(o) o.box:Destroy() o.tag:Destroy() objs[plr] = nil end
+		if o then clearBody(o) for _, l in ipairs(o.lines) do l:Destroy() end o.box:Destroy() o.tag:Destroy() objs[plr] = nil end
 		if target == plr then target = nil end
 	end
 	on(Players.PlayerRemoving, drop)
@@ -358,7 +439,12 @@ do
 	end
 	local running = true
 	task.spawn(function()
+		local nextBoard = 0
 		while running do
+			if os.clock() >= nextBoard then
+				nextBoard = os.clock() + 0.5
+				pcall(readScoreboard)
+			end
 			local cam = workspace.CurrentCamera
 			if cam then
 				for _, plr in ipairs(Players:GetPlayers()) do
@@ -389,7 +475,7 @@ do
 	newToggle(combatPage, "Показывать круг FOV", "Зелёный, когда есть цель", "ShowFOV")
 	newSlider(combatPage, "Радиус FOV", "FOV", 30, 500, " px", 5)
 	section(combatPage, "ФИЛЬТРЫ")
-	newToggle(combatPage, "Team Check", "Не целиться в свою команду", "AimTeam")
+	newToggle(combatPage, "Team Check", "Открой Scoreboard в начале матча", "AimTeam")
 	newToggle(combatPage, "Проверка стен", "Только видимые цели", "WallCheck")
 	newSlider(combatPage, "Макс. дистанция", "AimDistance", 50, 2000, " ст.", 50)
 	section(combatPage, "AUTO FIRE")
@@ -397,13 +483,13 @@ do
 
 	section(renderPage, "ESP")
 	local _, setEsp = newToggle(renderPage, "ESP", "Главный выключатель", "ESP")
-	newToggle(renderPage, "Скелет", "Линии по телу сквозь стены", "ESPSkeleton")
+	newToggle(renderPage, "Скелет", "Суставы игрока сквозь стены", "ESPSkeleton")
 	newToggle(renderPage, "Подсветка", "Силуэт игрока сквозь стены", "ESPChams")
 	newToggle(renderPage, "Боксы", "Квадрат цвета меняет цвет рамки", "ESPBoxes")
 	newToggle(renderPage, "Ники", "Имя над игроком", "ESPNames")
 	newToggle(renderPage, "Здоровье", "Полоска слева", "ESPHealth")
 	newToggle(renderPage, "Дистанция", "Под игроком", "ESPDist")
-	newToggle(renderPage, "Team Check", "Не показывать свою команду", "ESPTeam")
+	newToggle(renderPage, "Team Check", "Открой Scoreboard в начале матча", "ESPTeam")
 	newSlider(renderPage, "Дальность ESP", "ESPDistance", 100, 3000, " ст.", 50)
 
 	---------------------------------------- бинды
@@ -451,6 +537,7 @@ do
 		pcall(function() RunService:UnbindFromRenderStep(AIM_STEP) end)
 			for _, f in ipairs(cleanup) do pcall(f) end
 		running = false
+		pcall(function() RunService:UnbindFromRenderStep("PistolDuelsREZ_Skeleton") end)
 		release()
 		folder:Destroy()
 		overlay:Destroy()
