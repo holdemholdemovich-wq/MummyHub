@@ -132,6 +132,7 @@ do
 
 	-- команды берутся из таблицы счёта: имена между «YOUR TEAM» и «OPPONENTS» — свои
 	local headYour, headOpp
+	local nextSearch = 0
 	local function shownGui(o)
 		while o and o:IsA("GuiObject") do
 			if not o.Visible then return false end
@@ -143,6 +144,9 @@ do
 	local function findHeaders()
 		if headYour and headYour.Parent and headOpp and headOpp.Parent then return true end
 		headYour, headOpp = nil, nil
+		-- полный обход интерфейса тяжёлый: ищем таблицу не чаще раза в 5 секунд
+		if os.clock() < nextSearch then return false end
+		nextSearch = os.clock() + 5
 		local pgui = player:FindFirstChild("PlayerGui")
 		for _, d in ipairs(pgui and pgui:GetDescendants() or {}) do
 			if d:IsA("TextLabel") then
@@ -443,7 +447,7 @@ do
 		while running do
 			if os.clock() >= nextBoard then
 				nextBoard = os.clock() + 0.5
-				pcall(readScoreboard)
+				if (P.Aim and P.AimTeam) or (P.ESP and P.ESPTeam) then pcall(readScoreboard) end
 			end
 			local cam = workspace.CurrentCamera
 			if cam then
