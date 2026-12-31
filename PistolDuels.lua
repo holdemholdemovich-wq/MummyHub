@@ -21,10 +21,11 @@ local VERSION = "1.0"
 local Settings = {
 	-- Combat
 	Aim = false, AimMode = 2, AimPart = 1, Smooth = 4, Prediction = 0, Sticky = false, ShowFOV = false, FOV = 120,
-	AimTeam = false, WallCheck = false, AimDistance = 500, AutoFire = false, BindAim = "", BindFire = "", BindESP = "", BindHold = "MouseButton2",
+	TeamCheck = false, WallCheck = false, AimDistance = 500, AutoFire = false, BindAim = "", BindFire = "", BindESP = "", BindHold = "MouseButton2",
 	-- Render
-	ESP = false, ESPBoxes = false, ESPNames = false, ESPHealth = false, ESPDist = false, ESPTeam = false, ESPDistance = 1000,
+	ESP = false, ESPBoxes = false, ESPNames = false, ESPHealth = false, ESPDist = false, ESPDistance = 1000,
 	ESPSkeleton = false, ESPChams = false,
+	BHop = false, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
 	Colors = { ESPBoxes = Color3.fromRGB(244, 63, 94) },
 	-- Player
 	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
@@ -33,7 +34,7 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "PistolDuelsREZ_settings.json"
-local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "AimTeam", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPTeam", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
+local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
 	"AimDistance", "ESPDistance", "BindAim", "BindFire", "BindESP", "BindHold" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
@@ -102,9 +103,13 @@ end
 ---------------------------------------------------------------- Страницы
 local combatPage = newPage("Combat")
 local renderPage = newPage("Visual")
+local movePage = newPage("Movement")
+local skinsPage = newPage("Skins")
 local playerPage = newPage("Player")
 newTab("Combat", "Combat")
 newTab("Visual", "Visual")
+newTab("Movement", "Movement")
+newTab("Skins", "Skins")
 newTab("Player", "Player", "◆")
 
 ---------------------------------------------------------------- Combat (аимбот) и Visual (ESP)
@@ -118,12 +123,21 @@ do
 	local overlay = new("ScreenGui", { Name = "PistolDuelsREZ_Overlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 997 }, gui.Parent)
 
 	local function frame(parent, props) props.BorderSizePixel = 0 return new("Frame", props, parent) end
+	local function hasBody(ch)
+		for _, n in ipairs({ "Head", "UpperTorso", "Torso" }) do
+			local part = ch:FindFirstChild(n)
+			if part and part.Transparency < 1 then return true end
+		end
+		for _, d in ipairs(ch:GetDescendants()) do
+			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency < 1 then return true end
+		end
+		return false
+	end
 	local function alive_(plr)
 		local ch = plr.Character
 		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 		local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
-		local torso = ch and (ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso"))
-		if hum and hrp and hum.Health > 0 and ch:IsDescendantOf(workspace) and not (torso and torso.Transparency >= 1) then
+		if hum and hrp and hum.Health > 0 and ch:IsDescendantOf(workspace) and hasBody(ch) then
 			return ch, hum, hrp
 		end
 	end
@@ -169,7 +183,7 @@ do
 
 	-- возвращает часть тела и расстояние от центра экрана, если игрок подходит под фильтры
 	local function check(cam, center, plr, radius)
-		if plr == player or not plr.Parent or not inMatch(plr) or (P.AimTeam and mate(plr)) then return end
+		if plr == player or not plr.Parent or not inMatch(plr) or (P.TeamCheck and mate(plr)) then return end
 		local ch = alive_(plr)
 		if not ch or ch:FindFirstChildOfClass("ForceField") then return end
 		local best, bd
@@ -375,7 +389,7 @@ do
 		local cam = workspace.CurrentCamera
 		for plr, o in pairs(objs) do
 			local ch, _, hrp = alive_(plr)
-			if cam and P.ESP and P.ESPSkeleton and hrp and inMatch(plr) and not (P.ESPTeam and mate(plr))
+			if cam and P.ESP and P.ESPSkeleton and hrp and inMatch(plr) and not (P.TeamCheck and mate(plr))
 				and (hrp.Position - cam.CFrame.Position).Magnitude <= P.ESPDistance then
 				drawSkeleton(o, ch, cam)
 			else
@@ -393,7 +407,7 @@ do
 	local function updateEsp(plr, o, cam)
 		local ch, hum, hrp = alive_(plr)
 		local d = hrp and (hrp.Position - cam.CFrame.Position).Magnitude
-		local show = P.ESP and inMatch(plr) and d ~= nil and d <= P.ESPDistance and not (P.ESPTeam and mate(plr))
+		local show = P.ESP and inMatch(plr) and d ~= nil and d <= P.ESPDistance and not (P.TeamCheck and mate(plr))
 		o.box.Enabled = show and (P.ESPBoxes or P.ESPHealth)
 		o.tag.Enabled = show and (P.ESPNames or P.ESPDist)
 		if not show then clearBody(o) return end
@@ -439,7 +453,8 @@ do
 	newToggle(combatPage, "Показывать круг FOV", "Зелёный, когда есть цель", "ShowFOV")
 	newSlider(combatPage, "Радиус FOV", "FOV", 30, 500, " px", 5)
 	section(combatPage, "ФИЛЬТРЫ")
-	newToggle(combatPage, "Team Check", "Не целиться в свою команду", "AimTeam")
+	local setTeamE
+	local _, setTeamC = newToggle(combatPage, "Team Check", "Общий для аима и ESP", "TeamCheck", function(v) setTeamE(v) end)
 	newToggle(combatPage, "Проверка стен", "Только видимые цели", "WallCheck")
 	newSlider(combatPage, "Макс. дистанция", "AimDistance", 50, 2000, " ст.", 50)
 	section(combatPage, "AUTO FIRE")
@@ -453,7 +468,7 @@ do
 	newToggle(renderPage, "Ники", "Имя над игроком", "ESPNames")
 	newToggle(renderPage, "Здоровье", "Полоска слева", "ESPHealth")
 	newToggle(renderPage, "Дистанция", "Под игроком", "ESPDist")
-	newToggle(renderPage, "Team Check", "Не показывать свою команду", "ESPTeam")
+	_, setTeamE = newToggle(renderPage, "Team Check", "Общий для аима и ESP", "TeamCheck", function(v) setTeamC(v) end)
 	newSlider(renderPage, "Дальность ESP", "ESPDistance", 100, 3000, " ст.", 50)
 
 	---------------------------------------- бинды
@@ -508,6 +523,143 @@ do
 	end
 end
 
+---------------------------------------------------------------- Movement: BunnyHop (пробел = Shift + C + пробел)
+local extraStop
+do
+	local CAS = game:GetService("ContextActionService")
+	local ACTION = "PistolDuelsREZ_BHop"
+	local VIM
+	pcall(function() VIM = game:GetService("VirtualInputManager") end)
+	local synth, alive = false, true -- synth: идут наши собственные нажатия, их не перехватываем
+
+	local function key(down, code) VIM:SendKeyEvent(down, code, false, game) end
+	local function combo()
+		synth = true
+		pcall(function()
+			local shift, c = not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift), not UserInputService:IsKeyDown(Enum.KeyCode.C)
+			if shift then key(true, Enum.KeyCode.LeftShift) end
+			if c then key(true, Enum.KeyCode.C) end
+			task.wait(0.05)
+			key(true, Enum.KeyCode.Space)
+			task.wait(0.07)
+			key(false, Enum.KeyCode.Space)
+			if c then key(false, Enum.KeyCode.C) end
+			if shift then key(false, Enum.KeyCode.LeftShift) end
+			task.wait(0.03)
+		end)
+		synth = false
+	end
+	local function setBHop(on)
+		pcall(function() CAS:UnbindAction(ACTION) end)
+		if not (on and VIM) then return end
+		CAS:BindActionAtPriority(ACTION, function(_, state)
+			if synth or UserInputService:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+			if state == Enum.UserInputState.Begin then task.spawn(combo) end
+			return Enum.ContextActionResult.Sink
+		end, false, 3000, Enum.KeyCode.Space)
+	end
+
+	section(movePage, "ПРЫЖКИ")
+	newToggle(movePage, "BunnyHop", "Пробел делает длинный прыжок (только ПК)", "BHop", setBHop)
+	if P.BHop then setBHop(true) end
+
+	---------------------------------------- Skins: видны только тебе
+	local RS = game:GetService("ReplicatedStorage")
+	local setIdentity = setthreadidentity or set_thread_identity or setidentity or setthreadcontext
+	-- модули игры доступны только из потока с обычными правами
+	local function asGame(fn)
+		local done, ok = false, false
+		task.spawn(function()
+			if setIdentity then pcall(setIdentity, 2) end
+			ok = pcall(fn)
+			done = true
+		end)
+		local t = os.clock()
+		while not done and os.clock() - t < 5 do task.wait() end
+		return done and ok
+	end
+
+	section(skinsPage, "СКИНЫ (ВИДНЫ ТОЛЬКО ТЕБЕ)")
+	local setSkinStatus = U.Status(skinsPage, "Загружаю список скинов…")
+	local WM, FC, originals = nil, nil, {}
+
+	task.spawn(function()
+		local weapons = {}
+		local ok = asGame(function()
+			local cos = RS:WaitForChild("Cosmetics", 5)
+			local catalog = require(cos.SkinCatalog)
+			WM = require(cos.WeaponModel)
+			pcall(function() FC = require(player.PlayerScripts.Client.Cosmetics.FinishClient) end)
+			for _, w in ipairs(catalog.WeaponOrder or { "Glock", "Tec9", "Deagle", "Knife" }) do
+				local list = {}
+				for id, it in pairs(catalog.Items) do
+					if it.weapon == w and not it.standard then list[#list + 1] = { id = id, name = tostring(it.name or id), rarity = tostring(it.rarity or "") } end
+				end
+				table.sort(list, function(a, b) return a.name < b.name end)
+				weapons[#weapons + 1] = { w = w, list = list }
+			end
+		end)
+		if not alive then return end
+		if not ok or #weapons == 0 then setSkinStatus("Скины недоступны: исполнитель не может читать модули игры") return end
+
+		local function chosen(w) local id = P["Skin_" .. tostring(w)] return id ~= "" and id or nil end
+		local function fromCombat() return debug.traceback("", 3):find("CombatController:%d+ function model") ~= nil end
+
+		-- подменяем скин только когда игра строит оружие в твоих руках
+		asGame(function()
+			originals.animated, originals.create = WM.createAnimated, WM.create
+			WM.createAnimated = function(weapon, skin, ...)
+				if chosen(weapon) and fromCombat() then skin = chosen(weapon) end
+				return originals.animated(weapon, skin, ...)
+			end
+			WM.create = function(weapon, flag, skin, ...)
+				if chosen(weapon) and fromCombat() then skin = chosen(weapon) end
+				return originals.create(weapon, flag, skin, ...)
+			end
+			if FC then
+				originals.bind = FC.bind
+				FC.bind = function(model, item, dist, opts, ...)
+					if typeof(model) == "Instance" and type(opts) == "table" and opts.fullDetail and not opts.transient then
+						local w = model.Name:match("^PD_(.+)$")
+						if w and chosen(w) and fromCombat() then item = { skinId = chosen(w), pattern = 1, wear = 0 } end
+					end
+					return originals.bind(model, item, dist, opts, ...)
+				end
+			end
+		end)
+
+		setSkinStatus("Выбери скин и переключи оружие (1 → 2 → 1)")
+		for _, data in ipairs(weapons) do
+			local skinKey = "Skin_" .. data.w
+			if P[skinKey] ~= nil then
+				local names = { [""] = "Обычный" }
+				for _, skin in ipairs(data.list) do names[skin.id] = skin.name .. (skin.rarity ~= "" and (" · " .. skin.rarity) or "") end
+				local setValue = Dropdown(skinsPage, data.w, function()
+					local options = { { label = "Обычный", value = "" } }
+					for _, skin in ipairs(data.list) do options[#options + 1] = { label = names[skin.id], value = skin.id } end
+					return options
+				end, function(id)
+					P[skinKey] = id
+					saveSettings()
+					U.notify(data.w .. ": " .. (names[id] or id) .. ". Переключи оружие, чтобы увидеть")
+				end)
+				setValue(names[P[skinKey]] or "Обычный")
+			end
+		end
+	end)
+
+	extraStop = function()
+		alive = false
+		setBHop(false)
+		if originals.create then
+			asGame(function()
+				WM.createAnimated, WM.create = originals.animated, originals.create
+				if originals.bind then FC.bind = originals.bind end
+			end)
+		end
+	end
+end
+
 local mv = U.movement(playerPage, { state = Settings })
 
 selectTab("Combat")
@@ -517,6 +669,7 @@ local function unload()
 	if genv.PistolDuelsREZ_Unload == unload then genv.PistolDuelsREZ_Unload = nil end
 	pcall(mv.stop)
 	pcall(combatStop)
+	pcall(extraStop)
 	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 	pcall(function() gui:Destroy() end)
 end

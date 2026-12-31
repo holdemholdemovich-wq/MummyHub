@@ -96,7 +96,7 @@ local ICONS = {
 	max = "R5 5 14 14",
 	restore = "R4 9 11 11 L9 5 19 5 L19 5 19 15",
 }
-local TAB_ICONS = { Games = "grid", Favorites = "star", Player = "user", Updates = "up", Combat = "target", Render = "eye", Visual = "eye", Settings = "sliders", About = "info",
+local TAB_ICONS = { Games = "grid", Favorites = "star", Player = "user", Updates = "up", Combat = "target", Render = "eye", Visual = "eye", Movement = "zap", Skins = "star", Settings = "sliders", About = "info",
 	ESP = "eye", Misc = "sliders", Tower = "flag", Forest = "tree", Auto = "zap", ["Auto Farm"] = "zap", Quests = "check", ["Auto Build"] = "cube", Main = "grid" }
 local function icon(parent, name, size, color, z)
 	z = z or 2

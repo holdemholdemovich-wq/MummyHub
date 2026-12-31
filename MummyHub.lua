@@ -34,7 +34,7 @@ local GAMES = {
 		guiName = "PistolDuelsREZ",
 		placeId = 82835505740239,
 		status = "ok",
-		about = "Меню для Pistol Duels.\n\nЧто умеет:\n• Combat: аимбот с кругом FOV, Auto Fire, проверка стен, Team Check\n• Visual: ESP, скелеты, подсветка, боксы, ники, здоровье\n• Player: скорость, прыжок, полёт, noclip\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы в матчах против людей нарушают правила — есть риск бана.</font>",
+		about = "Меню для Pistol Duels.\n\nЧто умеет:\n• Combat: аимбот с кругом FOV, Auto Fire, проверка стен, Team Check\n• Visual: ESP, скелеты, подсветка, боксы, ники, здоровье\n• Movement: BunnyHop\n• Skins: скинченджер (видно только тебе)\n• Player: скорость, прыжок, полёт, noclip\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы в матчах против людей нарушают правила — есть риск бана.</font>",
 	},
 	{
 		name = "RoChess",
