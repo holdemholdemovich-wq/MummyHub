@@ -135,11 +135,16 @@ do
 	end
 	local function alive_(plr)
 		local ch = plr.Character
-		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-		local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
-		if hum and hrp and hum.Health > 0 and ch:IsDescendantOf(workspace) and hasBody(ch) then
-			return ch, hum, hrp
+		if not (ch and ch:IsDescendantOf(workspace)) then
+			ch = workspace:FindFirstChild(plr.Name)
+			if not (ch and ch:IsA("Model")) then return end
 		end
+		local hum = ch:FindFirstChildOfClass("Humanoid")
+		local hrp = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Head")
+		if not hrp or (hum and hum.Health <= 0) then return end
+		-- полностью невидимым и не участвующим в бою считаем выбывшего
+		if plr:GetAttribute("PDCanFight") == false and not hasBody(ch) then return end
+		return ch, hum or { Health = 100, MaxHealth = 100 }, hrp
 	end
 	-- игра помечает игроков атрибутами: PDMode, PDMatch (номер матча), PDTeam (1 или 2)
 	local function inMatch(plr) -- во время дуэли учитываются только участники моего матча
@@ -572,8 +577,7 @@ do
 	local applied = {} -- [модель] = { id, undo }
 
 	local function assets()
-		local cos = RS:FindFirstChild("Cosmetics")
-		return cos and cos:FindFirstChild("SkinAssets")
+		return RS:FindFirstChild("SkinAssets") or RS:FindFirstChild("SkinAssets", true)
 	end
 	local function restore(model)
 		local a = applied[model]
@@ -662,14 +666,14 @@ do
 
 	local folder = assets()
 	if folder then
-		local names = {}
 		local function title(id) return (id:gsub("_", " ")) end
-		for _, skin in ipairs(folder:GetChildren()) do names[#names + 1] = skin.Name end
-		table.sort(names)
 		for _, w in ipairs(WEAPONS) do
 			local skinKey = "Skin_" .. w
 			local setValue = Dropdown(skinsPage, w, function()
 				local options = { { label = "Обычный", value = "" } }
+				local names = {}
+				for _, skin in ipairs(folder:GetChildren()) do names[#names + 1] = skin.Name end
+				table.sort(names)
 				for _, id in ipairs(names) do
 					if id:lower():find(w:lower(), 1, true) then options[#options + 1] = { label = title(id), value = id } end
 				end
