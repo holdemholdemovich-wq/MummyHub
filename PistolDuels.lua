@@ -25,7 +25,7 @@ local Settings = {
 	-- Render
 	ESP = false, ESPBoxes = false, ESPNames = false, ESPHealth = false, ESPDist = false, ESPDistance = 1000,
 	ESPSkeleton = false, ESPChams = false,
-	BHop = false, SkinsOn = false, FixGun = false, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
+	BHop = false, SkinsOn = false, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
 	Colors = { ESPBoxes = Color3.fromRGB(244, 63, 94) },
 	-- Player
 	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
@@ -34,7 +34,7 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "PistolDuelsREZ_settings.json"
-local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "SkinsOn", "FixGun", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
+local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "SkinsOn", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
 	"AimDistance", "ESPDistance", "BindAim", "BindFire", "BindESP", "BindHold" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
@@ -147,13 +147,23 @@ do
 		return ch, hum or { Health = 100, MaxHealth = 100 }, hrp
 	end
 	-- игра помечает игроков атрибутами: PDMode, PDMatch (номер матча), PDTeam (1 или 2)
-	local function inMatch(plr) -- во время дуэли учитываются только участники моего матча
+	local hasPeers, peersAt = false, 0 -- есть ли ещё кто-то с моим номером матча
+	local function sameMatch(plr) return plr:GetAttribute("PDMatch") == player:GetAttribute("PDMatch") end
+	local function inMatch(plr)
 		if player:GetAttribute("PDMode") ~= "Duel" then return true end
-		return plr:GetAttribute("PDMatch") == player:GetAttribute("PDMatch")
+		if sameMatch(plr) then return true end
+		if os.clock() >= peersAt then
+			peersAt, hasPeers = os.clock() + 0.5, false
+			for _, other in ipairs(Players:GetPlayers()) do
+				if other ~= player and sameMatch(other) then hasPeers = true break end
+			end
+		end
+		-- игра иногда не выдаёт сопернику твой номер: тогда берём всех, кто сейчас в дуэли
+		return not hasPeers and plr:GetAttribute("PDMode") == "Duel"
 	end
 	local function mate(plr)
 		local team = player:GetAttribute("PDTeam")
-		return team ~= nil and inMatch(plr) and plr:GetAttribute("PDTeam") == team
+		return team ~= nil and sameMatch(plr) and plr:GetAttribute("PDTeam") == team
 	end
 
 	---------------------------------------- видимость
@@ -585,6 +595,72 @@ do
 		for i = #a.undo, 1, -1 do pcall(a.undo[i]) end
 		applied[model] = nil
 	end
+	-- к какому оружию относится скин: всё, что не пистолет, считается ножом
+	local function weaponOf(id)
+		local low = id:lower()
+		for _, w in ipairs({ "Glock", "Tec9", "Deagle" }) do
+			if low:find(w:lower(), 1, true) then return w end
+		end
+		return "Knife"
+	end
+	local DROP = { release = true, glock = true, tec9 = true, deagle = true, knife = true }
+	local function title(id)
+		local words = {}
+		for word in id:gmatch("[^_]+") do
+			if not DROP[word:lower()] then words[#words + 1] = word:sub(1, 1):upper() .. word:sub(2) end
+		end
+		return #words > 0 and table.concat(words, " ") or id
+	end
+
+	local function biggest(list)
+		local best, size = nil, 0
+		for _, p in ipairs(list) do
+			local v = p.Size.X * p.Size.Y * p.Size.Z
+			if v > size then best, size = p, v end
+		end
+		return best
+	end
+	-- другая модель (например, бабочка вместо обычного ножа): прячем свои детали и привариваем детали скина.
+	-- они двигаются вместе с рукой, но особых анимаций этой модели не будет
+	local function swapModel(model, skin, undo)
+		local own, source = {}, {}
+		for _, p in ipairs(model:GetDescendants()) do
+			if p:IsA("BasePart") and p.Transparency < 1 and not p.Name:find("Arm") and p.Name:sub(1, 4) ~= "REZ_" then own[#own + 1] = p end
+		end
+		for _, p in ipairs(skin:GetDescendants()) do
+			if p:IsA("BasePart") and p.Transparency < 1 and not p.Name:find("Arm") then source[#source + 1] = p end
+		end
+		local anchor = model:FindFirstChild("Handle", true)
+		if not (anchor and anchor:IsA("BasePart")) then anchor = biggest(own) end
+		if not anchor or #source == 0 then return false end
+		local found = skin:FindFirstChild(anchor.Name, true)
+		local ref = found and found:IsA("BasePart") and found or biggest(source)
+		for _, sp in ipairs(source) do
+			local was = sp.Archivable
+			sp.Archivable = true
+			local c = sp:Clone()
+			sp.Archivable = was
+			if c then
+				for _, d in ipairs(c:GetDescendants()) do
+					if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("BasePart") then d:Destroy() end
+				end
+				c.Name = "REZ_" .. sp.Name
+				c.Anchored, c.CanCollide, c.CanQuery, c.CanTouch, c.Massless = false, false, false, false, true
+				c.CFrame = anchor.CFrame * ref.CFrame:ToObjectSpace(sp.CFrame)
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0, weld.Part1, weld.Parent = anchor, c, c
+				c.Parent = model
+				undo[#undo + 1] = function() c:Destroy() end
+			end
+		end
+		for _, p in ipairs(own) do
+			local t = p.Transparency
+			p.Transparency = 1
+			undo[#undo + 1] = function() p.Transparency = t end
+		end
+		return true
+	end
+
 	local function apply(model, id)
 		local folder = assets()
 		local skin = folder and folder:FindFirstChild(id)
@@ -594,7 +670,8 @@ do
 			if d:IsA("MeshPart") then source[d.Name] = d end
 		end
 		local undo, count = {}, 0
-		for _, part in ipairs(model:GetDescendants()) do
+		-- нож всегда меняем моделью целиком, пистолеты — текстурами, чтобы не терять анимации
+		for _, part in ipairs(model.Name == "PD_Knife" and {} or model:GetDescendants()) do
 			local src = part:IsA("MeshPart") and (source[part.Name] or source[ALIAS[part.Name] or ""])
 			if src then
 				count += 1
@@ -615,43 +692,114 @@ do
 			end
 		end
 		applied[model] = { id = id, undo = undo }
-		if count == 0 then U.notify("Этот скин не подошёл к модели оружия") end
+		if count == 0 and not swapModel(model, skin, undo) then U.notify("У этого скина нет модели в игре") end
+	end
+
+	local PREFIX = { G17 = "Glock", GLOCK = "Glock", TEC9 = "Tec9", ["TEC-9"] = "Tec9", DEAGLE = "Deagle",
+		KNIFE = "Knife", BUTTERFLY = "Knife", KARAMBIT = "Knife" }
+	local labels, nextSearch = {}, 0 -- [надпись] = { original, ours }
+	local function parse(text)
+		local prefix = text:gsub("<.->", ""):match("^%s*([%w%-]+)%s*|")
+		return prefix and PREFIX[prefix:upper()], prefix
+	end
+	local function updateNames(equipped)
+		if P.SkinsOn and os.clock() >= nextSearch then
+			nextSearch = os.clock() + 3 -- полный обход интерфейса редко, чтобы не лагало
+			for _, d in ipairs(player.PlayerGui:GetDescendants()) do
+				if d:IsA("TextLabel") and not labels[d] and parse(d.Text) then labels[d] = {} end
+			end
+		end
+		for label, state in pairs(labels) do
+			if not label.Parent then
+				labels[label] = nil
+			else
+				local current = label.Text
+				if current ~= state.ours then state.original, state.ours = current, nil end
+				local weapon, prefix = parse(state.original)
+				local id = P.SkinsOn and weapon and equipped[weapon] and P["Skin_" .. weapon] or ""
+				if id ~= "" then
+					state.ours = prefix .. " | " .. title(id)
+					label.Text = state.ours
+				elseif state.ours then
+					label.Text, state.ours = state.original, nil
+				end
+			end
+		end
+	end
+
+	local icons = {} -- [картинка слота] = { id, view, transparency }
+	local lastGun
+	local function restoreIcon(icon)
+		local st = icons[icon]
+		if not st then return end
+		st.view:Destroy()
+		pcall(function() icon.ImageTransparency = st.transparency end)
+		icons[icon] = nil
+	end
+	-- вместо картинки показываем саму модель скина сбоку
+	local function makeIcon(icon, id)
+		local folder = assets()
+		local skin = folder and folder:FindFirstChild(id)
+		if not skin then return end
+		local was = skin.Archivable
+		skin.Archivable = true
+		local model = skin:Clone()
+		skin.Archivable = was
+		if not model then return end
+		local view = Instance.new("ViewportFrame")
+		view.Name = "REZ_Icon"
+		view.BackgroundTransparency = 1
+		view.AnchorPoint, view.Position, view.Size, view.ZIndex = icon.AnchorPoint, icon.Position, icon.Size, icon.ZIndex
+		view.Ambient, view.LightColor = Color3.fromRGB(200, 200, 200), Color3.new(1, 1, 1)
+		model.Parent = view
+		local cf, size = model:GetBoundingBox()
+		local axes = { { cf.RightVector, size.X }, { cf.UpVector, size.Y }, { cf.LookVector, size.Z } }
+		table.sort(axes, function(a, b) return a[2] < b[2] end) -- смотрим вдоль самой тонкой оси
+		local cam = Instance.new("Camera")
+		cam.FieldOfView = 25
+		local dist = axes[3][2] * 0.6 / math.tan(math.rad(cam.FieldOfView) / 2)
+		cam.CFrame = CFrame.lookAt(cf.Position + axes[1][1] * dist, cf.Position, axes[2][1]) * CFrame.Angles(0, 0, math.rad(-30))
+		cam.Parent = view
+		view.CurrentCamera = cam
+		view.Parent = icon.Parent
+		icons[icon] = { id = id, view = view, transparency = icon.ImageTransparency }
+	end
+	local function updateIcons()
+		local pgui = player:FindFirstChild("PlayerGui")
+		local weapons = pgui and pgui:FindFirstChild("Weapons", true)
+		if not weapons then return end
+		for slot, w in pairs({ Slot1 = lastGun or false, Slot2 = "Knife" }) do
+			local button = weapons:FindFirstChild(slot)
+			local icon = button and button:FindFirstChild("Icon")
+			if icon then
+				local id = P.SkinsOn and w and P["Skin_" .. w] or ""
+				if icons[icon] and icons[icon].id ~= id then restoreIcon(icon) end
+				if id ~= "" and not icons[icon] then makeIcon(icon, id) end
+				if icons[icon] then icon.ImageTransparency = 1 end
+			end
+		end
 	end
 
 	local function update()
 		local cam = workspace.CurrentCamera
 		if not cam then return end
+		local equipped = {}
 		for _, model in ipairs(cam:GetChildren()) do
 			local w = model:IsA("Model") and model.Name:match("^PD_(.+)$")
 			if w then
 				local id = P.SkinsOn and P["Skin_" .. w] or ""
 				if applied[model] and applied[model].id ~= id then restore(model) end
 				if id ~= "" and not applied[model] then apply(model, id) end
+				equipped[w] = true
+				if w ~= "Knife" then lastGun = w end
 
-				-- если игра оставила всё оружие невидимым дольше секунды, показываем его
-				if P.FixGun then
-					local hidden, parts = true, {}
-					for _, d in ipairs(model:GetDescendants()) do
-						if d:IsA("BasePart") and d.Transparency < 1 then
-							parts[#parts + 1] = d
-							if d.LocalTransparencyModifier < 1 then hidden = false break end
-						end
-					end
-					if hidden and #parts > 0 then
-						local since = model:GetAttribute("REZHidden")
-						if not since then model:SetAttribute("REZHidden", os.clock())
-						elseif os.clock() - since > 1 then
-							for _, d in ipairs(parts) do d.LocalTransparencyModifier = 0 end
-						end
-					else
-						model:SetAttribute("REZHidden", nil)
-					end
-				end
 			end
 		end
 		for model in pairs(applied) do
 			if not model.Parent then applied[model] = nil end
 		end
+		updateNames(equipped)
+		pcall(updateIcons)
 	end
 	task.spawn(function()
 		while alive do
@@ -662,11 +810,9 @@ do
 
 	section(skinsPage, "СКИНЫ (ВИДНЫ ТОЛЬКО ТЕБЕ)")
 	newToggle(skinsPage, "Скинченджер", "Меняет только текстуры в твоих руках", "SkinsOn")
-	newToggle(skinsPage, "Вернуть пропавшее оружие", "Показывает оружие, если оно стало невидимым", "FixGun")
 
 	local folder = assets()
 	if folder then
-		local function title(id) return (id:gsub("_", " ")) end
 		for _, w in ipairs(WEAPONS) do
 			local skinKey = "Skin_" .. w
 			local setValue = Dropdown(skinsPage, w, function()
@@ -675,7 +821,7 @@ do
 				for _, skin in ipairs(folder:GetChildren()) do names[#names + 1] = skin.Name end
 				table.sort(names)
 				for _, id in ipairs(names) do
-					if id:lower():find(w:lower(), 1, true) then options[#options + 1] = { label = title(id), value = id } end
+					if weaponOf(id) == w then options[#options + 1] = { label = title(id) .. (w == "Knife" and (" · " .. id:match("^[^_]+")) or ""), value = id } end
 				end
 				return options
 			end, function(id)
@@ -692,6 +838,10 @@ do
 		alive = false
 		bhopConn:Disconnect()
 		for model in pairs(applied) do restore(model) end
+		for icon in pairs(icons) do restoreIcon(icon) end
+		for label, state in pairs(labels) do
+			if state.ours and label.Parent and label.Text == state.ours then label.Text = state.original end
+		end
 	end
 end
 
