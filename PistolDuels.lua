@@ -134,6 +134,7 @@ do
 		end
 		return false
 	end
+	-- FIX: мягкая проверка PTCanFight — не теряем цель, если персонаж жив и модель на месте
 	local function alive_(plr)
 		local ch = plr.Character
 		if not (ch and ch:IsDescendantOf(workspace)) then
@@ -143,24 +144,24 @@ do
 		local hum = ch:FindFirstChildOfClass("Humanoid")
 		local hrp = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Head")
 		if not hrp or (hum and hum.Health <= 0) then return end
-		-- полностью невидимым и не участвующим в бою считаем выбывшего
-		if plr:GetAttribute("PDCanFight") == false and not hasBody(ch) then return end
+		-- полностью невидимым и не участвующим в бою считаем только выбывшего (нет тела И нет живого Humanoid)
+		if plr:GetAttribute("PDCanFight") == false and not hasBody(ch) then
+			if not hum or hum.Health <= 0 then return end
+		end
 		return ch, hum or { Health = 100, MaxHealth = 100 }, hrp
 	end
 	-- игра помечает игроков атрибутами: PDMode, PDMatch (номер матча), PDTeam (1 или 2)
-	local hasPeers, peersAt = false, 0 -- есть ли ещё кто-то с моим номером матча
-	local function sameMatch(plr) return plr:GetAttribute("PDMatch") == player:GetAttribute("PDMatch") end
+	-- FIX: nil-терпимое сравнение — пока атрибуты не синхронизировались, не отбрасываем цель
+	local function sameMatch(plr)
+		local a, b = plr:GetAttribute("PDMatch"), player:GetAttribute("PDMatch")
+		if a == nil or b == nil then return true end
+		return a == b
+	end
+	-- FIX: убран кэш hasPeers — он давал ложные «слёты» на 0.5 с при рассинхроне PDMatch
 	local function inMatch(plr)
 		if player:GetAttribute("PDMode") ~= "Duel" then return true end
 		if sameMatch(plr) then return true end
-		if os.clock() >= peersAt then
-			peersAt, hasPeers = os.clock() + 0.5, false
-			for _, other in ipairs(Players:GetPlayers()) do
-				if other ~= player and sameMatch(other) then hasPeers = true break end
-			end
-		end
-		-- игра иногда не выдаёт сопернику твой номер: тогда берём всех, кто сейчас в дуэли
-		return not hasPeers and plr:GetAttribute("PDMode") == "Duel"
+		return plr:GetAttribute("PDMode") == "Duel"
 	end
 	local function mate(plr)
 		local team = player:GetAttribute("PDTeam")
@@ -170,9 +171,12 @@ do
 	---------------------------------------- видимость
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
+	-- FIX: добавляем саму цель в skip и увеличиваем число итераций — иначе декор/триггеры дают ложное «не видно»
 	local function visible(from, part, ch)
-		local skip = { player.Character }
-		for _ = 1, 5 do
+		local skip = {}
+		if player.Character then skip[#skip + 1] = player.Character end
+		if ch and ch ~= player.Character then skip[#skip + 1] = ch end
+		for _ = 1, 10 do
 			rp.FilterDescendantsInstances = skip
 			local hit = workspace:Raycast(from, part.Position - from, rp)
 			if not hit or hit.Instance:IsDescendantOf(ch) then return true end
@@ -214,10 +218,18 @@ do
 	end
 
 	local target -- текущий игрок
+	local stickyMiss = 0
+	-- FIX: при Sticky даём цели 4 кадра «льготы», не сбрасываем target при кратковременном сбое check()
 	local function findTarget(cam, center)
 		if P.Sticky and target then
 			local part, d, ch = check(cam, center, target, P.FOV * 1.35)
-			if part and (not P.WallCheck or visible(cam.CFrame.Position, part, ch)) then return part, d end
+			if part and (not P.WallCheck or visible(cam.CFrame.Position, part, ch)) then
+				stickyMiss = 0
+				return part, d
+			end
+			stickyMiss = stickyMiss + 1
+			if stickyMiss < 4 then return end -- ждём, цель не теряем
+			stickyMiss = 0
 		end
 		target = nil
 		local list = {}
@@ -229,6 +241,7 @@ do
 		for _, c in ipairs(list) do -- лучи пускаем только пока не найдём видимого
 			if not P.WallCheck or visible(cam.CFrame.Position, c.part, c.ch) then
 				target = c.plr
+				stickyMiss = 0
 				return c.part, c.d
 			end
 		end
@@ -317,6 +330,7 @@ do
 	if oldEsp then oldEsp:Destroy() end
 	local folder = new("Folder", { Name = "PistolDuelsREZ_ESP" }, gui.Parent)
 	local objs = {}
+	local missCount = {} -- FIX: счётчик «промахов» для гистерезиса
 	local function make(plr)
 		local box = new("BillboardGui", { AlwaysOnTop = true, LightInfluence = 0, ResetOnSpawn = false, Size = UDim2.fromScale(4, 5.5), Enabled = false }, folder)
 		local edges = {}
@@ -331,7 +345,7 @@ do
 			return new("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 14),
 				Font = Enum.Font.GothamBold, TextSize = size, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, Text = "" }, tag)
 		end
-		local o = { lines = {}, box = box, tag = tag, edges = edges, bg = bg, hp = hp, name = text(0, 13), dist = text(14, 11) }
+		local o = { lines = {}, box = box, tag = tag, edges = edges, bg = bg, hp = hp, name = text(0, 13), dist = text(14, 11), visible = false }
 		objs[plr] = o
 		return o
 	end
@@ -405,8 +419,8 @@ do
 		local cam = workspace.CurrentCamera
 		for plr, o in pairs(objs) do
 			local ch, _, hrp = alive_(plr)
-			if cam and P.ESP and P.ESPSkeleton and hrp and inMatch(plr) and not (P.TeamCheck and mate(plr))
-				and (hrp.Position - cam.CFrame.Position).Magnitude <= P.ESPDistance then
+			-- FIX: опираемся на o.visible (гистерезис), а не на покадровые inMatch/alive
+			if cam and P.ESP and P.ESPSkeleton and hrp and o.visible then
 				drawSkeleton(o, ch, cam)
 			else
 				for _, l in ipairs(o.lines) do l.Visible = false end
@@ -416,17 +430,36 @@ do
 	local function drop(plr)
 		local o = objs[plr]
 		if o then clearBody(o) for _, l in ipairs(o.lines) do l:Destroy() end o.box:Destroy() o.tag:Destroy() objs[plr] = nil end
+		missCount[plr] = nil
 		if target == plr then target = nil end
 	end
 	on(Players.PlayerRemoving, drop)
 
+	-- FIX: гистерезис 3 тика (~0.3 с) — кратковременный сбой атрибутов больше не прячет ESP
 	local function updateEsp(plr, o, cam)
+		if not P.ESP then
+			missCount[plr] = 0
+			o.visible = false
+			o.box.Enabled, o.tag.Enabled = false, false
+			clearBody(o)
+			return
+		end
 		local ch, hum, hrp = alive_(plr)
 		local d = hrp and (hrp.Position - cam.CFrame.Position).Magnitude
-		local show = P.ESP and inMatch(plr) and d ~= nil and d <= P.ESPDistance and not (P.TeamCheck and mate(plr))
-		o.box.Enabled = show and (P.ESPBoxes or P.ESPHealth)
-		o.tag.Enabled = show and (P.ESPNames or P.ESPDist)
-		if not show then clearBody(o) return end
+		local show = inMatch(plr) and d ~= nil and d <= P.ESPDistance and not (P.TeamCheck and mate(plr))
+		if show then
+			missCount[plr] = 0
+			o.visible = true
+		else
+			missCount[plr] = (missCount[plr] or 0) + 1
+			if missCount[plr] < 3 then return end
+			o.visible = false
+			o.box.Enabled, o.tag.Enabled = false, false
+			clearBody(o)
+			return
+		end
+		o.box.Enabled = P.ESPBoxes or P.ESPHealth
+		o.tag.Enabled = P.ESPNames or P.ESPDist
 		updateBody(o, ch)
 		o.box.Adornee, o.tag.Adornee = hrp, hrp
 		for _, e in ipairs(o.edges) do e.Visible, e.BackgroundColor3 = P.ESPBoxes, P.Colors.ESPBoxes end
