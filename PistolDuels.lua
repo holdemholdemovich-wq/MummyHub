@@ -1,3 +1,4 @@
+-- PistolDuels.lua
 -- Pistol Duels v1.0 — Combat (аимбот, Auto Fire), Visual (ESP, скелеты, подсветка) и Player.
 -- Запускать в исполнителе внутри игры. Телефон + ПК.
 local Players = game:GetService("Players")
@@ -435,7 +436,25 @@ do
 	end
 	on(Players.PlayerRemoving, drop)
 
-	-- FIX: гистерезис 3 тика (~0.3 с) — кратковременный сбой атрибутов больше не прячет ESP
+	-- FIX (новое): безопасно перевязываем BillboardGui/Highlight на актуальные части.
+	-- Игра пересоздаёт HumanoidRootPart/Character при респавне/смене раунда — старый Adornee
+	-- становится «мёртвым» и BillboardGui молча перестаёт рисоваться, хотя show остаётся true.
+	local function bindAdornee(o, hrp, ch)
+		-- сбрасываем старый Adornee, если он указывает на удалённую часть или на другую часть
+		if o.box.Adornee ~= hrp then
+			o.box.Adornee, o.tag.Adornee = nil, nil
+			o.box.Adornee, o.tag.Adornee = hrp, hrp
+		end
+		-- Highlight: если Adornee указывает на старый Character — пересоздаём
+		if ch and o.cham and o.cham.Adornee ~= ch then
+			o.cham:Destroy()
+			o.cham = nil
+		end
+	end
+
+	-- FIX (новое): гистерезис 3 тика + перевязка Adornee/Highlight даже во время «льготы».
+	-- Раньше при missCount < 3 код делал return до обновления Adornee — и ESP оставался
+	-- привязанным к удалённой части, визуально «слетая» после респавна/смены раунда.
 	local function updateEsp(plr, o, cam)
 		if not P.ESP then
 			missCount[plr] = 0
@@ -447,6 +466,13 @@ do
 		local ch, hum, hrp = alive_(plr)
 		local d = hrp and (hrp.Position - cam.CFrame.Position).Magnitude
 		local show = inMatch(plr) and d ~= nil and d <= P.ESPDistance and not (P.TeamCheck and mate(plr))
+
+		-- даже если show ложно, но персонаж жив — перевязываем Adornee на актуальный hrp,
+		-- чтобы BillboardGui не остался на удалённой части после респавна
+		if ch and hrp then
+			bindAdornee(o, hrp, ch)
+		end
+
 		if show then
 			missCount[plr] = 0
 			o.visible = true
@@ -458,10 +484,15 @@ do
 			clearBody(o)
 			return
 		end
+		-- восстановление после гистерезиса: принудительно включаем то, что было погашено
 		o.box.Enabled = P.ESPBoxes or P.ESPHealth
 		o.tag.Enabled = P.ESPNames or P.ESPDist
 		updateBody(o, ch)
-		o.box.Adornee, o.tag.Adornee = hrp, hrp
+		-- Adornee уже перевязан в bindAdornee выше; дублируем на случай, если ch появился только сейчас
+		if o.box.Adornee ~= hrp then
+			o.box.Adornee, o.tag.Adornee = nil, nil
+			o.box.Adornee, o.tag.Adornee = hrp, hrp
+		end
 		for _, e in ipairs(o.edges) do e.Visible, e.BackgroundColor3 = P.ESPBoxes, P.Colors.ESPBoxes end
 		o.bg.Visible = P.ESPHealth
 		local r = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
