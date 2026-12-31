@@ -25,7 +25,7 @@ local Settings = {
 	-- Render
 	ESP = false, ESPBoxes = false, ESPNames = false, ESPHealth = false, ESPDist = false, ESPDistance = 1000,
 	ESPSkeleton = false, ESPChams = false,
-	BHop = false, SkinsOn = false, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
+	BHop = false, SkinsOn = false, FixGun = false, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
 	Colors = { ESPBoxes = Color3.fromRGB(244, 63, 94) },
 	-- Player
 	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
@@ -34,7 +34,7 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "PistolDuelsREZ_settings.json"
-local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "SkinsOn", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
+local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "SkinsOn", "FixGun", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
 	"AimDistance", "ESPDistance", "BindAim", "BindFire", "BindESP", "BindHold" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
@@ -535,11 +535,14 @@ do
 	-- сам пробел не имитируем, иначе нельзя понять, отпустил ли ты его
 	local function combo()
 		busy = true
-		local ownShift = not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+		local ownShift = false
 		pcall(function()
-			if ownShift then key(true, Enum.KeyCode.LeftShift) end
 			local minStop = os.clock() + 0.3 -- одиночное нажатие тоже даёт прыжок
 			while alive and P.BHop and (UserInputService:IsKeyDown(Enum.KeyCode.Space) or os.clock() < minStop) do
+				if not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+					ownShift = true
+					key(true, Enum.KeyCode.LeftShift)
+				end
 				key(true, Enum.KeyCode.C)
 				local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 				if hum then hum.Jump = true end
@@ -562,126 +565,129 @@ do
 	newToggle(movePage, "BunnyHop", "Иди и держи пробел: Shift + C за тебя (ПК)", "BHop")
 
 	---------------------------------------- Skins: видны только тебе
+	-- код и модули игры не трогаем: копируем текстуры скина на оружие, которое уже у тебя в руках
 	local RS = game:GetService("ReplicatedStorage")
-	local setIdentity = setthreadidentity or set_thread_identity or setidentity or setthreadcontext
-	-- модули игры доступны только из потока с обычными правами
-	local function asGame(fn)
-		local done, ok = false, false
-		task.spawn(function()
-			if setIdentity then pcall(setIdentity, 2) end
-			ok = pcall(fn)
-			done = true
-		end)
-		local t = os.clock()
-		while not done and os.clock() - t < 5 do task.wait() end
-		return done and ok
-	end
+	local WEAPONS = { "Glock", "Tec9", "Deagle", "Knife" }
+	local ALIAS = { Mag = "Magazine", Bullets = "Magazine_Bullets", Bolt = "Slide", Chamber = "Slide_Chamber" }
+	local applied = {} -- [модель] = { id, undo }
 
-	section(skinsPage, "СКИНЫ (ВИДНЫ ТОЛЬКО ТЕБЕ)")
-	local refreshHooks
-	newToggle(skinsPage, "Скинченджер", "Если пропало оружие, выключи и перезайди", "SkinsOn", function()
-		if refreshHooks then task.spawn(refreshHooks) end
-	end)
-	local setSkinStatus = U.Status(skinsPage, "Загружаю список скинов…")
-	local WM, FC, originals = nil, nil, {}
-	local function unhook()
-		if not originals.create then return end
-		WM.create = originals.create
-		if originals.animated then WM.createAnimated = originals.animated end
-		if originals.bind then FC.bind = originals.bind end
-		originals = {}
+	local function assets()
+		local cos = RS:FindFirstChild("Cosmetics")
+		return cos and cos:FindFirstChild("SkinAssets")
 	end
-
-	task.spawn(function()
-		local weapons = {}
-		local ok = asGame(function()
-			local cos = RS:WaitForChild("Cosmetics", 5)
-			local catalog = require(cos.SkinCatalog)
-			WM = require(cos.WeaponModel)
-			pcall(function() FC = require(player.PlayerScripts.Client.Cosmetics.FinishClient) end)
-			for _, w in ipairs(catalog.WeaponOrder or { "Glock", "Tec9", "Deagle", "Knife" }) do
-				local list = {}
-				for id, it in pairs(catalog.Items) do
-					if it.weapon == w and not it.standard then list[#list + 1] = { id = id, name = tostring(it.name or id), rarity = tostring(it.rarity or "") } end
+	local function restore(model)
+		local a = applied[model]
+		if not a then return end
+		for i = #a.undo, 1, -1 do pcall(a.undo[i]) end
+		applied[model] = nil
+	end
+	local function apply(model, id)
+		local folder = assets()
+		local skin = folder and folder:FindFirstChild(id)
+		if not skin then return end
+		local source = {}
+		for _, d in ipairs(skin:GetDescendants()) do
+			if d:IsA("MeshPart") then source[d.Name] = d end
+		end
+		local undo, count = {}, 0
+		for _, part in ipairs(model:GetDescendants()) do
+			local src = part:IsA("MeshPart") and (source[part.Name] or source[ALIAS[part.Name] or ""])
+			if src then
+				count += 1
+				local color, texture = part.Color, part.TextureID
+				undo[#undo + 1] = function() part.Color, part.TextureID = color, texture end
+				pcall(function() part.Color, part.TextureID = src.Color, src.TextureID end)
+				local new = src:FindFirstChildOfClass("SurfaceAppearance")
+				local old = part:FindFirstChildOfClass("SurfaceAppearance")
+				if old then
+					old.Parent = nil
+					undo[#undo + 1] = function() old.Parent = part end
 				end
-				table.sort(list, function(a, b) return a.name < b.name end)
-				weapons[#weapons + 1] = { w = w, list = list }
-			end
-		end)
-		if not alive then return end
-		if not ok or #weapons == 0 then setSkinStatus("Скины недоступны: исполнитель не может читать модули игры") return end
-
-		local function chosen(w) local id = P.SkinsOn and P["Skin_" .. tostring(w)] return id and id ~= "" and id or nil end
-		local function fromCombat() return debug.traceback("", 3):find("CombatController:%d+ function model") ~= nil end
-
-		-- при ошибке с подменённым скином строим оружие как обычно, чтобы оно не пропало
-		local function safe(original, replaced, fallback)
-			local r = table.pack(pcall(original, table.unpack(replaced, 1, replaced.n)))
-			if r[1] and r[2] ~= nil then return table.unpack(r, 2, r.n) end
-			return original(table.unpack(fallback, 1, fallback.n))
-		end
-		local function swap(original, weaponAt, skinAt)
-			return function(...)
-				local args = table.pack(...)
-				local skin = chosen(args[weaponAt])
-				if not (skin and fromCombat()) then return original(...) end
-				local new = table.pack(...)
-				new[skinAt], new.n = skin, math.max(new.n, skinAt)
-				return safe(original, new, args)
+				if new then
+					local copy = new:Clone()
+					copy.Parent = part
+					undo[#undo + 1] = function() copy:Destroy() end
+				end
 			end
 		end
-		refreshHooks = function()
-			local any = false
-			for _, data in ipairs(weapons) do
-				if chosen(data.w) then any = true end
-			end
-			asGame(function()
-				if any and not originals.create then
-					originals.create, originals.animated = WM.create, WM.createAnimated
-					originals.bind = FC and FC.bind
-					WM.create = swap(originals.create, 1, 3)
-					if originals.animated then WM.createAnimated = swap(originals.animated, 1, 2) end
-					if originals.bind then
-						FC.bind = function(model, item, dist, opts, ...)
-							if typeof(model) == "Instance" and type(opts) == "table" and opts.fullDetail and not opts.transient then
-								local w = model.Name:match("^PD_(.+)$")
-								if w and chosen(w) and fromCombat() then item = { skinId = chosen(w), pattern = 1, wear = 0 } end
-							end
-							return originals.bind(model, item, dist, opts, ...)
+		applied[model] = { id = id, undo = undo }
+		if count == 0 then U.notify("Этот скин не подошёл к модели оружия") end
+	end
+
+	local function update()
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		for _, model in ipairs(cam:GetChildren()) do
+			local w = model:IsA("Model") and model.Name:match("^PD_(.+)$")
+			if w then
+				local id = P.SkinsOn and P["Skin_" .. w] or ""
+				if applied[model] and applied[model].id ~= id then restore(model) end
+				if id ~= "" and not applied[model] then apply(model, id) end
+
+				-- если игра оставила всё оружие невидимым дольше секунды, показываем его
+				if P.FixGun then
+					local hidden, parts = true, {}
+					for _, d in ipairs(model:GetDescendants()) do
+						if d:IsA("BasePart") and d.Transparency < 1 then
+							parts[#parts + 1] = d
+							if d.LocalTransparencyModifier < 1 then hidden = false break end
 						end
 					end
-				elseif not any then
-					unhook()
+					if hidden and #parts > 0 then
+						local since = model:GetAttribute("REZHidden")
+						if not since then model:SetAttribute("REZHidden", os.clock())
+						elseif os.clock() - since > 1 then
+							for _, d in ipairs(parts) do d.LocalTransparencyModifier = 0 end
+						end
+					else
+						model:SetAttribute("REZHidden", nil)
+					end
 				end
-			end)
-		end
-		refreshHooks()
-
-		setSkinStatus("Выбери скин и переключи оружие (1 → 2 → 1)")
-		for _, data in ipairs(weapons) do
-			local skinKey = "Skin_" .. data.w
-			if P[skinKey] ~= nil then
-				local names = { [""] = "Обычный" }
-				for _, skin in ipairs(data.list) do names[skin.id] = skin.name .. (skin.rarity ~= "" and (" · " .. skin.rarity) or "") end
-				local setValue = Dropdown(skinsPage, data.w, function()
-					local options = { { label = "Обычный", value = "" } }
-					for _, skin in ipairs(data.list) do options[#options + 1] = { label = names[skin.id], value = skin.id } end
-					return options
-				end, function(id)
-					P[skinKey] = id
-					saveSettings()
-					refreshHooks()
-					U.notify(data.w .. ": " .. (names[id] or id) .. ". Переключи оружие, чтобы увидеть")
-				end)
-				setValue(names[P[skinKey]] or "Обычный")
 			end
 		end
+		for model in pairs(applied) do
+			if not model.Parent then applied[model] = nil end
+		end
+	end
+	task.spawn(function()
+		while alive do
+			pcall(update)
+			task.wait(0.15)
+		end
 	end)
+
+	section(skinsPage, "СКИНЫ (ВИДНЫ ТОЛЬКО ТЕБЕ)")
+	newToggle(skinsPage, "Скинченджер", "Меняет только текстуры в твоих руках", "SkinsOn")
+	newToggle(skinsPage, "Вернуть пропавшее оружие", "Показывает оружие, если оно стало невидимым", "FixGun")
+
+	local folder = assets()
+	if folder then
+		local names = {}
+		local function title(id) return (id:gsub("_", " ")) end
+		for _, skin in ipairs(folder:GetChildren()) do names[#names + 1] = skin.Name end
+		table.sort(names)
+		for _, w in ipairs(WEAPONS) do
+			local skinKey = "Skin_" .. w
+			local setValue = Dropdown(skinsPage, w, function()
+				local options = { { label = "Обычный", value = "" } }
+				for _, id in ipairs(names) do
+					if id:lower():find(w:lower(), 1, true) then options[#options + 1] = { label = title(id), value = id } end
+				end
+				return options
+			end, function(id)
+				P[skinKey] = id
+				saveSettings()
+			end)
+			setValue(P[skinKey] ~= "" and title(P[skinKey]) or "Обычный")
+		end
+	else
+		U.Status(skinsPage, "Папка со скинами не найдена")
+	end
 
 	extraStop = function()
 		alive = false
 		bhopConn:Disconnect()
-		if originals.create then asGame(unhook) end
+		for model in pairs(applied) do restore(model) end
 	end
 end
 
