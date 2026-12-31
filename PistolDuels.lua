@@ -25,7 +25,7 @@ local Settings = {
 	-- Render
 	ESP = false, ESPBoxes = false, ESPNames = false, ESPHealth = false, ESPDist = false, ESPDistance = 1000,
 	ESPSkeleton = false, ESPChams = false,
-	BHop = false, BHopTime = 400, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
+	BHop = false, SkinsOn = false, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
 	Colors = { ESPBoxes = Color3.fromRGB(244, 63, 94) },
 	-- Player
 	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
@@ -34,7 +34,7 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "PistolDuelsREZ_settings.json"
-local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "BHopTime", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
+local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "SkinsOn", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
 	"AimDistance", "ESPDistance", "BindAim", "BindFire", "BindESP", "BindHold" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
@@ -531,23 +531,25 @@ do
 	local busy, alive = false, true -- пока busy, свои же нажатия не считаем новыми
 
 	local function key(down, code) VIM:SendKeyEvent(down, code, false, game) end
+	-- пока пробел зажат: держим Shift, жмём C каждый кадр и прыгаем.
+	-- сам пробел не имитируем, иначе нельзя понять, отпустил ли ты его
 	local function combo()
 		busy = true
 		local ownShift = not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 		pcall(function()
 			if ownShift then key(true, Enum.KeyCode.LeftShift) end
-			local stop = os.clock() + P.BHopTime / 1000
-			repeat
+			local minStop = os.clock() + 0.3 -- одиночное нажатие тоже даёт прыжок
+			while alive and P.BHop and (UserInputService:IsKeyDown(Enum.KeyCode.Space) or os.clock() < minStop) do
 				key(true, Enum.KeyCode.C)
-				key(true, Enum.KeyCode.Space)
-				task.wait(0.04)
-				key(false, Enum.KeyCode.Space)
+				local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+				if hum then hum.Jump = true end
+				task.wait()
 				key(false, Enum.KeyCode.C)
-				task.wait(0.04)
-			until os.clock() >= stop or not (alive and P.BHop)
+				task.wait()
+			end
 		end)
+		pcall(key, false, Enum.KeyCode.C)
 		if ownShift then pcall(key, false, Enum.KeyCode.LeftShift) end
-		task.wait(0.05)
 		busy = false
 	end
 	local bhopConn = track(UserInputService.InputBegan:Connect(function(input, processed)
@@ -557,8 +559,7 @@ do
 	end))
 
 	section(movePage, "ПРЫЖКИ")
-	newToggle(movePage, "BunnyHop", "Иди и нажми пробел: Shift + C + пробел за тебя (ПК)", "BHop")
-	newSlider(movePage, "Сколько спамить", "BHopTime", 100, 1000, " мс", 50)
+	newToggle(movePage, "BunnyHop", "Иди и держи пробел: Shift + C за тебя (ПК)", "BHop")
 
 	---------------------------------------- Skins: видны только тебе
 	local RS = game:GetService("ReplicatedStorage")
@@ -577,9 +578,12 @@ do
 	end
 
 	section(skinsPage, "СКИНЫ (ВИДНЫ ТОЛЬКО ТЕБЕ)")
+	local refreshHooks
+	newToggle(skinsPage, "Скинченджер", "Если пропало оружие, выключи и перезайди", "SkinsOn", function()
+		if refreshHooks then task.spawn(refreshHooks) end
+	end)
 	local setSkinStatus = U.Status(skinsPage, "Загружаю список скинов…")
 	local WM, FC, originals = nil, nil, {}
-	local refreshHooks
 	local function unhook()
 		if not originals.create then return end
 		WM.create = originals.create
@@ -607,7 +611,7 @@ do
 		if not alive then return end
 		if not ok or #weapons == 0 then setSkinStatus("Скины недоступны: исполнитель не может читать модули игры") return end
 
-		local function chosen(w) local id = P["Skin_" .. tostring(w)] return id ~= "" and id or nil end
+		local function chosen(w) local id = P.SkinsOn and P["Skin_" .. tostring(w)] return id and id ~= "" and id or nil end
 		local function fromCombat() return debug.traceback("", 3):find("CombatController:%d+ function model") ~= nil end
 
 		-- при ошибке с подменённым скином строим оружие как обычно, чтобы оно не пропало
