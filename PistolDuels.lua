@@ -25,7 +25,7 @@ local Settings = {
 	-- Render
 	ESP = false, ESPBoxes = false, ESPNames = false, ESPHealth = false, ESPDist = false, ESPDistance = 1000,
 	ESPSkeleton = false, ESPChams = false,
-	BHop = false, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
+	BHop = false, BHopTime = 400, Skin_Glock = "", Skin_Tec9 = "", Skin_Deagle = "", Skin_Knife = "",
 	Colors = { ESPBoxes = Color3.fromRGB(244, 63, 94) },
 	-- Player
 	Speed = false, SpeedValue = 50, Jump = false, JumpValue = 100, Fly = false, FlySpeed = 60,
@@ -34,7 +34,7 @@ local Settings = {
 
 -- ESP, дальность и слайдеры запоминаются между запусками (остальные переключатели — нет)
 local SETTINGS_FILE = "PistolDuelsREZ_settings.json"
-local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
+local SAVE_KEYS = { "Aim", "AutoFire", "Sticky", "ShowFOV", "TeamCheck", "BHop", "BHopTime", "Skin_Glock", "Skin_Tec9", "Skin_Deagle", "Skin_Knife", "WallCheck", "ESP", "ESPBoxes", "ESPNames", "ESPHealth", "ESPDist", "ESPSkeleton", "ESPChams", "Speed", "Jump", "Fly", "Noclip", "InfJump", "Gravity", "SpeedValue", "JumpValue", "FlySpeed", "GravityValue", "AimMode", "AimPart", "Smooth", "Prediction", "FOV",
 	"AimDistance", "ESPDistance", "BindAim", "BindFire", "BindESP", "BindHold" }
 pcall(function()
 	if isfile and isfile(SETTINGS_FILE) then
@@ -526,42 +526,39 @@ end
 ---------------------------------------------------------------- Movement: BunnyHop (пробел = Shift + C + пробел)
 local extraStop
 do
-	local CAS = game:GetService("ContextActionService")
-	local ACTION = "PistolDuelsREZ_BHop"
 	local VIM
 	pcall(function() VIM = game:GetService("VirtualInputManager") end)
-	local synth, alive = false, true -- synth: идут наши собственные нажатия, их не перехватываем
+	local busy, alive = false, true -- пока busy, свои же нажатия не считаем новыми
 
 	local function key(down, code) VIM:SendKeyEvent(down, code, false, game) end
 	local function combo()
-		synth = true
+		busy = true
+		local ownShift = not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 		pcall(function()
-			local shift, c = not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift), not UserInputService:IsKeyDown(Enum.KeyCode.C)
-			if shift then key(true, Enum.KeyCode.LeftShift) end
-			if c then key(true, Enum.KeyCode.C) end
-			task.wait(0.05)
-			key(true, Enum.KeyCode.Space)
-			task.wait(0.07)
-			key(false, Enum.KeyCode.Space)
-			if c then key(false, Enum.KeyCode.C) end
-			if shift then key(false, Enum.KeyCode.LeftShift) end
-			task.wait(0.03)
+			if ownShift then key(true, Enum.KeyCode.LeftShift) end
+			local stop = os.clock() + P.BHopTime / 1000
+			repeat
+				key(true, Enum.KeyCode.C)
+				key(true, Enum.KeyCode.Space)
+				task.wait(0.04)
+				key(false, Enum.KeyCode.Space)
+				key(false, Enum.KeyCode.C)
+				task.wait(0.04)
+			until os.clock() >= stop or not (alive and P.BHop)
 		end)
-		synth = false
+		if ownShift then pcall(key, false, Enum.KeyCode.LeftShift) end
+		task.wait(0.05)
+		busy = false
 	end
-	local function setBHop(on)
-		pcall(function() CAS:UnbindAction(ACTION) end)
-		if not (on and VIM) then return end
-		CAS:BindActionAtPriority(ACTION, function(_, state)
-			if synth or UserInputService:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-			if state == Enum.UserInputState.Begin then task.spawn(combo) end
-			return Enum.ContextActionResult.Sink
-		end, false, 3000, Enum.KeyCode.Space)
-	end
+	local bhopConn = track(UserInputService.InputBegan:Connect(function(input, processed)
+		if P.BHop and VIM and not busy and input.KeyCode == Enum.KeyCode.Space and not UserInputService:GetFocusedTextBox() then
+			task.spawn(combo)
+		end
+	end))
 
 	section(movePage, "ПРЫЖКИ")
-	newToggle(movePage, "BunnyHop", "Пробел делает длинный прыжок (только ПК)", "BHop", setBHop)
-	if P.BHop then setBHop(true) end
+	newToggle(movePage, "BunnyHop", "Иди и нажми пробел: Shift + C + пробел за тебя (ПК)", "BHop")
+	newSlider(movePage, "Сколько спамить", "BHopTime", 100, 1000, " мс", 50)
 
 	---------------------------------------- Skins: видны только тебе
 	local RS = game:GetService("ReplicatedStorage")
@@ -582,6 +579,14 @@ do
 	section(skinsPage, "СКИНЫ (ВИДНЫ ТОЛЬКО ТЕБЕ)")
 	local setSkinStatus = U.Status(skinsPage, "Загружаю список скинов…")
 	local WM, FC, originals = nil, nil, {}
+	local refreshHooks
+	local function unhook()
+		if not originals.create then return end
+		WM.create = originals.create
+		if originals.animated then WM.createAnimated = originals.animated end
+		if originals.bind then FC.bind = originals.bind end
+		originals = {}
+	end
 
 	task.spawn(function()
 		local weapons = {}
@@ -605,28 +610,48 @@ do
 		local function chosen(w) local id = P["Skin_" .. tostring(w)] return id ~= "" and id or nil end
 		local function fromCombat() return debug.traceback("", 3):find("CombatController:%d+ function model") ~= nil end
 
-		-- подменяем скин только когда игра строит оружие в твоих руках
-		asGame(function()
-			originals.animated, originals.create = WM.createAnimated, WM.create
-			WM.createAnimated = function(weapon, skin, ...)
-				if chosen(weapon) and fromCombat() then skin = chosen(weapon) end
-				return originals.animated(weapon, skin, ...)
+		-- при ошибке с подменённым скином строим оружие как обычно, чтобы оно не пропало
+		local function safe(original, replaced, fallback)
+			local r = table.pack(pcall(original, table.unpack(replaced, 1, replaced.n)))
+			if r[1] and r[2] ~= nil then return table.unpack(r, 2, r.n) end
+			return original(table.unpack(fallback, 1, fallback.n))
+		end
+		local function swap(original, weaponAt, skinAt)
+			return function(...)
+				local args = table.pack(...)
+				local skin = chosen(args[weaponAt])
+				if not (skin and fromCombat()) then return original(...) end
+				local new = table.pack(...)
+				new[skinAt], new.n = skin, math.max(new.n, skinAt)
+				return safe(original, new, args)
 			end
-			WM.create = function(weapon, flag, skin, ...)
-				if chosen(weapon) and fromCombat() then skin = chosen(weapon) end
-				return originals.create(weapon, flag, skin, ...)
+		end
+		refreshHooks = function()
+			local any = false
+			for _, data in ipairs(weapons) do
+				if chosen(data.w) then any = true end
 			end
-			if FC then
-				originals.bind = FC.bind
-				FC.bind = function(model, item, dist, opts, ...)
-					if typeof(model) == "Instance" and type(opts) == "table" and opts.fullDetail and not opts.transient then
-						local w = model.Name:match("^PD_(.+)$")
-						if w and chosen(w) and fromCombat() then item = { skinId = chosen(w), pattern = 1, wear = 0 } end
+			asGame(function()
+				if any and not originals.create then
+					originals.create, originals.animated = WM.create, WM.createAnimated
+					originals.bind = FC and FC.bind
+					WM.create = swap(originals.create, 1, 3)
+					if originals.animated then WM.createAnimated = swap(originals.animated, 1, 2) end
+					if originals.bind then
+						FC.bind = function(model, item, dist, opts, ...)
+							if typeof(model) == "Instance" and type(opts) == "table" and opts.fullDetail and not opts.transient then
+								local w = model.Name:match("^PD_(.+)$")
+								if w and chosen(w) and fromCombat() then item = { skinId = chosen(w), pattern = 1, wear = 0 } end
+							end
+							return originals.bind(model, item, dist, opts, ...)
+						end
 					end
-					return originals.bind(model, item, dist, opts, ...)
+				elseif not any then
+					unhook()
 				end
-			end
-		end)
+			end)
+		end
+		refreshHooks()
 
 		setSkinStatus("Выбери скин и переключи оружие (1 → 2 → 1)")
 		for _, data in ipairs(weapons) do
@@ -641,6 +666,7 @@ do
 				end, function(id)
 					P[skinKey] = id
 					saveSettings()
+					refreshHooks()
 					U.notify(data.w .. ": " .. (names[id] or id) .. ". Переключи оружие, чтобы увидеть")
 				end)
 				setValue(names[P[skinKey]] or "Обычный")
@@ -650,13 +676,8 @@ do
 
 	extraStop = function()
 		alive = false
-		setBHop(false)
-		if originals.create then
-			asGame(function()
-				WM.createAnimated, WM.create = originals.animated, originals.create
-				if originals.bind then FC.bind = originals.bind end
-			end)
-		end
+		bhopConn:Disconnect()
+		if originals.create then asGame(unhook) end
 	end
 end
 
