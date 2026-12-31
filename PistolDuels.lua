@@ -784,8 +784,107 @@ do
 		U.Status(skinsPage, "Папка со скинами не найдена")
 	end
 
+	---------------------------------------- звуки скина (слышишь только ты)
+	-- свои выстрелы и удары игра проигрывает в SoundService.PDCombatAudio: глушим обычный звук и играем звук скина
+	local SoundService = game:GetService("SoundService")
+	-- у пистолетов набор определяется по названию скина: { часть названия, эффект выстрела }
+	local SHOTS = {
+		{ "dark_matter", "DarkMatter" }, { "darkmatter", "DarkMatter" }, { "gold", "Gold" }, { "diamond", "Diamond" },
+		{ "gingerbread", "Gingerbread" }, { "present", "Present" }, { "jingle", "Jingle" }, { "peppermint", "Peppermint" },
+		{ "aurora", "Aurora" }, { "northern_lights", "Aurora" }, { "krampus", "Krampus" }, { "mistletoe", "Mistletoe" },
+		{ "firework", "Fireworks" }, { "absolute_zero", "AbsoluteZero" }, { "prism", "Prism" },
+	}
+	local COLORS = { "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink", "White", "Black" }
+
+	local function shotSound(id)
+		local effects = RS:FindFirstChild("EffectAssets")
+		local variants = effects and effects:FindFirstChild("ShotVariants")
+		if not variants then return end
+		local low, name = id:lower(), nil
+		if low:find("neon", 1, true) then
+			for _, c in ipairs(COLORS) do
+				if low:find("__" .. c:lower(), 1, true) then name = c end
+			end
+		end
+		for _, pair in ipairs(SHOTS) do
+			if not name and low:find(pair[1], 1, true) then name = pair[2] end
+		end
+		local v = name and variants:FindFirstChild(name)
+		return v and v:FindFirstChild("ShotSound")
+	end
+
+	local function knifeSet(id)
+		local skin = findSkin(assets(), id)
+		if not skin then return end
+		local set = skin:GetAttribute("PDSoundSet")
+		if set then return set end
+		local rigs = RS:FindFirstChild("WeaponRigs")
+		local knife = rigs and rigs:FindFirstChild("Knife")
+		local rig = knife and knife:FindFirstChild(skin:GetAttribute("ViewmodelRig") or "")
+		return rig and rig:GetAttribute("PDSoundSet")
+	end
+
+	-- чем заменить звук с таким именем (без номера в конце)
+	local function replacement(base)
+		if not P.SkinsOn then return end
+		for _, w in ipairs({ "Glock", "Tec9", "Deagle" }) do
+			if base == w and P["Skin_" .. w] ~= "" then return shotSound(P["Skin_" .. w]) end
+		end
+		local action = base:match("^Knife(.+)$")
+		if action and P.Skin_Knife ~= "" then
+			local set = knifeSet(P.Skin_Knife)
+			local audio = RS:FindFirstChild("AudioAssets")
+			return set and audio and audio:FindFirstChild(set .. action)
+		end
+	end
+
+	local hooked, muted, soundConns = {}, {}, {}
+	local function onPlayed(sound)
+		if not alive then return end
+		local source = replacement((sound.Name:gsub("%d$", "")))
+		if not source then
+			if muted[sound] then sound.Volume = muted[sound] muted[sound] = nil end
+			return
+		end
+		if sound.Volume > 0 then muted[sound] = sound.Volume end
+		sound.Volume = 0
+		local copy = source:Clone()
+		copy.Volume = muted[sound] or 0.5
+		copy.Parent = SoundService
+		copy.TimePosition = source:GetAttribute("Start") or 0
+		task.delay(source:GetAttribute("Delay") or 0, function()
+			if copy.Parent then copy:Play() end
+		end)
+		task.delay((source:GetAttribute("Delay") or 0) + (source:GetAttribute("Duration") or 3), function() copy:Destroy() end)
+	end
+	local function hook(sound)
+		if not sound:IsA("Sound") or hooked[sound] then return end
+		hooked[sound] = true
+		soundConns[#soundConns + 1] = sound.Played:Connect(function() onPlayed(sound) end)
+	end
+	local watchedFolder
+	task.spawn(function()
+		while alive do
+			local folder = SoundService:FindFirstChild("PDCombatAudio")
+			if folder and folder ~= watchedFolder then
+				watchedFolder = folder
+				for _, s in ipairs(folder:GetChildren()) do hook(s) end
+				soundConns[#soundConns + 1] = folder.ChildAdded:Connect(function(s)
+					hook(s)
+					if s:IsA("Sound") and s.IsPlaying then onPlayed(s) end
+				end)
+			end
+			task.wait(1)
+		end
+	end)
+	local function stopSounds()
+		for _, c in ipairs(soundConns) do c:Disconnect() end
+		for s, v in pairs(muted) do pcall(function() s.Volume = v end) end
+	end
+
 	extraStop = function()
 		alive = false
+		stopSounds()
 		bhopConn:Disconnect()
 		for _, w in ipairs(WEAPONS) do unswap(w) end
 		for icon in pairs(icons) do restoreIcon(icon) end
