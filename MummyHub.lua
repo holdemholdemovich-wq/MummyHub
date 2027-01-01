@@ -28,6 +28,15 @@ local GAMES_LIST_URL = GITHUB_RAW .. "games.lua"  -- список игр леж�
 -- 3) Запасной список игр (копия games.lua). Основной список хаб берёт из games.lua в репозитории.
 local GAMES = {
 	{
+		name = "One Armed Drivers",
+		file = "OneArmedDrivers.lua",
+		icon = "gameimages/onearmed.png",
+		guiName = "OneArmedREZ",
+		placeId = 118491569200856,
+		status = "ok",
+		about = "Меню для One Armed Drivers.\n\nЧто умеет:\n• Game: Auto Drive, No Crash с трафиком, No Grip Loss, топливо и урон\n• Lobby: Auto Retry, пропуск магазина\n• Visual: ESP машин, заправок, предметов\n• Player: скорость, прыжок, полёт\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы нарушают правила — есть риск бана.</font>",
+	},
+	{
 		name = "Pistol Duels",
 		file = "PistolDuels.lua",
 		icon = "gameimages/pistolduels.png",

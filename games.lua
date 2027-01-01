@@ -2,6 +2,15 @@
 -- Чтобы добавить игру: загрузи файл скрипта в репозиторий и допиши сюда новый блок { ... }.
 return {
 	{
+		name = "One Armed Drivers",
+		file = "OneArmedDrivers.lua",
+		icon = "gameimages/onearmed.png",
+		guiName = "OneArmedREZ",
+		placeId = 118491569200856,
+		status = "ok",
+		about = "Меню для One Armed Drivers.\n\nЧто умеет:\n• Game: Auto Drive, No Crash с трафиком, No Grip Loss, топливо и урон\n• Lobby: Auto Retry, пропуск магазина\n• Visual: ESP машин, заправок, предметов\n• Player: скорость, прыжок, полёт\n\nЗапускай внутри игры.\n\n<font color=\"#6b6b85\" size=\"11\">Читы нарушают правила — есть риск бана.</font>",
+	},
+	{
 		name = "Pistol Duels",
 		file = "PistolDuels.lua",
 		icon = "gameimages/pistolduels.png",
